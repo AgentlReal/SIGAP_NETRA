@@ -1,0 +1,19 @@
+[Unit]
+Description=SIGAP-NETRA AltBeacon Broadcaster
+After=bluetooth.target network.target
+Requires=bluetooth.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/sigap-netra/beacon
+ExecStartPre=/bin/sleep 5
+ExecStart=/usr/bin/python3 /opt/sigap-netra/beacon/beacon_broadcaster.py
+Restart=always
+RestartSec=10
+StandardOutput=syslog
+StandardError=syslog
+SyslogIdentifier=sigap-beacon
+
+[Install]
+WantedBy=multi-user.target
