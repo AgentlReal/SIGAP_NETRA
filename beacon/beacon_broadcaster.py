@@ -93,6 +93,21 @@ def broadcast_altbeacon(uuid_hex, major_hex, minor_hex):
     # Jalankan perintah ke HCI controller
     if run_command(full_command):
         logging.info("Paket advertensi AltBeacon berhasil diinjeksi.")
+        
+        # Atur interval advertensi menjadi 100ms (10 kali per detik)
+        # HCI Command: OGF 0x08, OCF 0x0006 (LE Set Advertising Parameters)
+        # Interval: 0x00A0 (160 * 0.625ms = 100ms). Disusun dalam Little Endian -> A0 00
+        adv_params_cmd = [
+            'sudo', 'hcitool', '-i', 'hci0', 'cmd', '0x08', '0x0006',
+            'A0', '00', # Min interval 100ms
+            'A0', '00', # Max interval 100ms
+            '03',       # Type: Non-connectable undirected
+            '00', '00', '00', '00', '00', '00', '00', '00', # Address params
+            '07',       # Channel map (All channels)
+            '00'        # Filter policy
+        ]
+        run_command(adv_params_cmd)
+        
         # Atur agar device mulai memancarkan (advertising) dengan interval spesifik (leadv 3)
         run_command(['sudo', 'hciconfig', 'hci0', 'leadv', '3'])
     else:

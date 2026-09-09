@@ -10,7 +10,7 @@ type LandmarkMap = Record<string, { name: string; description: string; isDanger:
 const landmarks: LandmarkMap = landmarksData;
 
 // Threshold konfigurasi
-const NEAR_THRESHOLD = -65;
+const NEAR_THRESHOLD = -75; // Diubah dari -65 agar lebih mudah terdeteksi tanpa harus terlalu dekat
 const COOLDOWN_MS = 30000; // 30 detik debounce per beacon
 
 export function useProximityEngine() {
@@ -92,7 +92,7 @@ export function useProximityEngine() {
 
           // Inisialisasi filter jika belum ada
           if (!filtersRef.current[beaconId]) {
-            filtersRef.current[beaconId] = new EmaFilter(0.3);
+            filtersRef.current[beaconId] = new EmaFilter(0.5); // Alpha 0.5 merespons fluktuasi sinyal lebih agresif
           }
 
           // Lewatkan sinyal ke EMA Filter
