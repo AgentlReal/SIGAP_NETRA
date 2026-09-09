@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
 import { Buffer } from 'buffer';
-import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
+import * as Speech from 'expo-speech';
+import { useEffect, useRef, useState } from 'react';
+import landmarksData from '../data/landmarks.json';
 import { bleScanner } from '../services/BleScanner';
 import { EmaFilter } from '../utils/EmaFilter';
-import landmarksData from '../data/landmarks.json';
 
 type LandmarkMap = Record<string, { name: string; description: string; isDanger: boolean }>;
 const landmarks: LandmarkMap = landmarksData;
 
 // Threshold konfigurasi
 const NEAR_THRESHOLD = -75; // Diubah dari -65 agar lebih mudah terdeteksi tanpa harus terlalu dekat
-const COOLDOWN_MS = 30000; // 30 detik debounce per beacon
-const OUT_OF_RANGE_TIMEOUT_MS = 8000; // 8 detik tidak ada sinyal kuat -> kembali ke status memindai
+const COOLDOWN_MS = 15000; // 30 detik debounce per beacon
+const OUT_OF_RANGE_TIMEOUT_MS = 5000; // 8 detik tidak ada sinyal kuat -> kembali ke status memindai
 
 export function useProximityEngine() {
   const [isScanning, setIsScanning] = useState(false);
