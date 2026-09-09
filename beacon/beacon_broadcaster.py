@@ -34,15 +34,21 @@ def run_command(command):
     """Menjalankan perintah shell dan mereturn status."""
     try:
         logging.info(f"Executing: {' '.join(command)}")
-        # Menggunakan check=True akan memunculkan exception jika return code bukan 0
-        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Menggunakan capture_output untuk menangkap pesan error asli dari hciconfig
+        result = subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         return True
     except subprocess.CalledProcessError as e:
         logging.error(f"Command failed: {e}")
+        if e.stderr:
+            logging.error(f"Error output: {e.stderr.strip()}")
         return False
 
 def setup_bluetooth():
     """Membawa interface hci0 up dan mematikan mode scan untuk efisiensi daya."""
+    # Pastikan bluetooth tidak diblokir oleh rfkill (sering terjadi di RPi)
+    run_command(['sudo', 'rfkill', 'unblock', 'bluetooth'])
+    time.sleep(1) # Beri waktu sejenak agar interface siap
+    
     run_command(['sudo', 'hciconfig', 'hci0', 'up'])
     run_command(['sudo', 'hciconfig', 'hci0', 'noscan'])
 
