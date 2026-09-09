@@ -12,6 +12,7 @@ const landmarks: LandmarkMap = landmarksData;
 // Threshold konfigurasi
 const NEAR_THRESHOLD = -75; // Diubah dari -65 agar lebih mudah terdeteksi tanpa harus terlalu dekat
 const COOLDOWN_MS = 30000; // 30 detik debounce per beacon
+const OUT_OF_RANGE_TIMEOUT_MS = 8000; // 8 detik tidak ada sinyal kuat -> kembali ke status memindai
 
 export function useProximityEngine() {
   const [isScanning, setIsScanning] = useState(false);
@@ -24,28 +25,31 @@ export function useProximityEngine() {
   // Menyimpan waktu kapan beacon terakhir kali memicu suara
   const cooldownRef = useRef<Record<string, number>>({});
 
+  // Menyimpan waktu terakhir kali ada beacon di rentang dekat
+  const lastInRangeRef = useRef<number>(0);
+  const timeoutIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
   useEffect(() => {
     // Cleanup pada unmount
     return () => {
-      bleScanner.stopScanning();
+      stopNavigation();
     };
   }, []);
 
-  const triggerFeedback = (id: string, distance: number) => {
+  const triggerFeedback = (id: string) => {
     const landmark = landmarks[id];
     if (!landmark) return; // Beacon tidak dikenal
 
     const now = Date.now();
     const lastTriggered = cooldownRef.current[id] || 0;
 
-    // Cek cooldown
+    // Cek cooldown (hanya untuk feedback audio & haptic, visual state diurus secara terpisah)
     if (now - lastTriggered < COOLDOWN_MS) {
       return;
     }
 
-    // Lakukan pemicuan
+    // Lakukan pemicuan audio & haptic
     cooldownRef.current[id] = now;
-    setActiveLandmark(landmark.name);
     
     // Getaran Haptik jika bahaya
     if (landmark.isDanger) {
@@ -73,6 +77,16 @@ export function useProximityEngine() {
     setStatusText('Memindai Lingkungan...');
     setIsScanning(true);
 
+    // Mulai interval pengecekan status out-of-range
+    if (timeoutIntervalRef.current) clearInterval(timeoutIntervalRef.current);
+    timeoutIntervalRef.current = setInterval(() => {
+      if (lastInRangeRef.current > 0 && Date.now() - lastInRangeRef.current > OUT_OF_RANGE_TIMEOUT_MS) {
+        // Sudah terlalu lama tidak ada beacon yang dekat
+        setActiveLandmark(null);
+        lastInRangeRef.current = 0; // Reset agar tidak trigger terus-menerus
+      }
+    }, 2000);
+
     bleScanner.startScanning((device) => {
       if (!device.manufacturerData) return;
 
@@ -80,7 +94,6 @@ export function useProximityEngine() {
         const mfgData = Buffer.from(device.manufacturerData, 'base64');
         
         // Memastikan payload cukup panjang untuk AltBeacon (minimal 24 bytes)
-        // Format: [18 01] (Mfg ID Radius Network) + [BE AC] (AltBeacon Code) + [16_uuid] + [2_major] + [2_minor]
         if (mfgData.length >= 24 && mfgData[0] === 0x18 && mfgData[1] === 0x01 && mfgData[2] === 0xBE && mfgData[3] === 0xAC) {
           
           const major = mfgData.readUInt16BE(20);
@@ -100,7 +113,15 @@ export function useProximityEngine() {
 
           // Proximity State Machine Evaluation
           if (smoothedRssi >= NEAR_THRESHOLD) {
-            triggerFeedback(beaconId, smoothedRssi);
+            lastInRangeRef.current = Date.now();
+            
+            const landmark = landmarks[beaconId];
+            if (landmark) {
+              // Update visual state (tidak terpengaruh cooldown audio)
+              setActiveLandmark(landmark.name);
+              // Trigger audio & haptic (terpengaruh cooldown 30 detik)
+              triggerFeedback(beaconId);
+            }
           }
         }
       } catch (error) {
@@ -111,9 +132,11 @@ export function useProximityEngine() {
 
   const stopNavigation = () => {
     bleScanner.stopScanning();
+    if (timeoutIntervalRef.current) clearInterval(timeoutIntervalRef.current);
     setIsScanning(false);
     setStatusText('Navigasi Dihentikan');
     setActiveLandmark(null);
+    lastInRangeRef.current = 0;
     Speech.stop();
   };
 
