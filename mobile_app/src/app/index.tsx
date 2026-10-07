@@ -3,7 +3,15 @@ import { StyleSheet, Text, View, TouchableOpacity, SafeAreaView, StatusBar } fro
 import { useProximityEngine } from '../hooks/useProximityEngine';
 
 export default function App() {
-  const { isScanning, statusText, activeLandmark, startNavigation, stopNavigation } = useProximityEngine();
+  const {
+    isScanning,
+    statusText,
+    activeLandmark,
+    activeDistance,
+    motionIntent,
+    startNavigation,
+    stopNavigation,
+  } = useProximityEngine();
 
   return (
     <SafeAreaView style={styles.container}>
@@ -28,6 +36,14 @@ export default function App() {
           <View style={styles.landmarkCard} accessibilityLiveRegion="assertive">
             <Text style={styles.landmarkLabel}>Titik Terdekat:</Text>
             <Text style={styles.landmarkValue}>{activeLandmark}</Text>
+            {activeDistance && (
+              <Text style={styles.landmarkMeta}>Perkiraan Jarak: {activeDistance}</Text>
+            )}
+            {motionIntent && motionIntent !== 'UNKNOWN' && (
+              <Text style={styles.landmarkMeta}>
+                Arah Gerak: {motionIntent === 'APPROACHING' ? 'Mendekat ⬇️' : motionIntent === 'DEPARTING' ? 'Menjauh ⬆️' : 'Di Sekitar ⏸️'}
+              </Text>
+            )}
           </View>
         )}
       </View>
@@ -122,6 +138,13 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
     color: '#FFFFFF',
+    textAlign: 'center',
+  },
+  landmarkMeta: {
+    fontSize: 16,
+    color: '#81C784',
+    marginTop: 6,
+    fontWeight: '600',
     textAlign: 'center',
   },
   controlsContainer: {

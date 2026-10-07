@@ -6,7 +6,7 @@
     },
     "1_102": {
       "name": "Tangga Turun",
-      "description": "Perhatian, terdapat anak tangga turun di depan Anda.",
+      "description": "Perhatian, terdapat anak tangga turun {distance} di depan Anda.",
       "isDanger": true
     },
     "1_103": {
