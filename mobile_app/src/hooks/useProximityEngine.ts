@@ -30,6 +30,8 @@ export function useProximityEngine() {
   const [statusText, setStatusText] = useState('Siap Memindai');
   const [activeLandmark, setActiveLandmark] = useState<string | null>(null);
   const [activeDistance, setActiveDistance] = useState<string | null>(null);
+  const [activeDistanceNumeric, setActiveDistanceNumeric] = useState<number | null>(null);
+  const [isDanger, setIsDanger] = useState<boolean>(false);
   const [motionIntent, setMotionIntent] = useState<MotionIntent>('UNKNOWN');
 
   // Instance Filter & Estimator per Beacon ID
@@ -109,6 +111,8 @@ export function useProximityEngine() {
     if (lastPacketSeenRef.current > 0 && now - lastPacketSeenRef.current > OUT_OF_RANGE_TIMEOUT_MS) {
       setActiveLandmark(null);
       setActiveDistance(null);
+      setActiveDistanceNumeric(null);
+      setIsDanger(false);
       setMotionIntent('UNKNOWN');
       return;
     }
@@ -149,8 +153,11 @@ export function useProximityEngine() {
     const spokenDistance = pathLossEstimatorRef.current.formatSpokenDistance(winnerSnapshot.distance);
 
     // Update state reaktif
+    const winnerLandmark = landmarks[winner.beaconId];
     setActiveLandmark(winner.name);
     setActiveDistance(spokenDistance);
+    setActiveDistanceNumeric(winnerSnapshot.distance);
+    setIsDanger(winnerLandmark?.isDanger ?? false);
     setMotionIntent(winnerSnapshot.intent);
 
     // 4. Jika kandidat pemenang berada di zona NEAR_ARRIVED, picu suara TTS
@@ -253,6 +260,8 @@ export function useProximityEngine() {
     setStatusText('Navigasi Dihentikan');
     setActiveLandmark(null);
     setActiveDistance(null);
+    setActiveDistanceNumeric(null);
+    setIsDanger(false);
     setMotionIntent('UNKNOWN');
     lastPacketSeenRef.current = 0;
     Speech.stop();
@@ -263,6 +272,8 @@ export function useProximityEngine() {
     statusText,
     activeLandmark,
     activeDistance,
+    activeDistanceNumeric,
+    isDanger,
     motionIntent,
     startNavigation,
     stopNavigation,

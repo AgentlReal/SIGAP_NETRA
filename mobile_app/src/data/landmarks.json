@@ -1,17 +1,27 @@
 {
     "1_101": {
-      "name": "Pintu Utama Gedung Fakultas",
+      "name": "Pintu Masuk Lobi Utama",
       "description": "Anda sedang berada di pintu masuk utama Gedung Fakultas. Lurus untuk menuju lobi, atau ke kanan menuju tangga.",
       "isDanger": false
     },
     "1_102": {
-      "name": "Tangga Turun",
+      "name": "Tangga Turun Gedung A",
       "description": "Perhatian, terdapat anak tangga turun {distance} di depan Anda.",
       "isDanger": true
     },
     "1_103": {
       "name": "Toilet",
       "description": "Fasilitas toilet berada di sebelah kiri Anda.",
+      "isDanger": false
+    },
+    "1_104": {
+      "name": "Ruang Kelas 101",
+      "description": "Ruang Kelas 101 berada di sebelah kanan Anda.",
+      "isDanger": false
+    },
+    "1_105": {
+      "name": "Kantin Gedung A",
+      "description": "Kantin Gedung A berada di ujung lorong depan Anda.",
       "isDanger": false
     }
   }

@@ -1,6 +1,12 @@
 import React from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
+import { StyleSheet, Text, View, SafeAreaView, StatusBar, ScrollView } from 'react-native';
 import { useProximityEngine } from '../hooks/useProximityEngine';
+import { Colors, Typography } from '../theme';
+import { Header } from '../components/Header';
+import { DistanceCard } from '../components/DistanceCard';
+import { LandmarkInfo } from '../components/LandmarkInfo';
+import { DangerAlert } from '../components/DangerAlert';
+import { NavigationButton } from '../components/NavigationButton';
 
 export default function App() {
   const {
@@ -8,169 +14,303 @@ export default function App() {
     statusText,
     activeLandmark,
     activeDistance,
+    activeDistanceNumeric,
+    isDanger,
     motionIntent,
     startNavigation,
     stopNavigation,
   } = useProximityEngine();
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#121212" />
-      
-      <View style={styles.header}>
-        <Text style={styles.title} accessibilityRole="header">
-          SIGAP-NETRA
-        </Text>
-        <Text style={styles.subtitle}>
-          Asisten Navigasi Ruangan
-        </Text>
-      </View>
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar
+        barStyle="light-content"
+        backgroundColor={isDanger && activeLandmark ? Colors.danger : Colors.primary}
+      />
 
-      <View style={styles.statusContainer} accessibilityLiveRegion="polite">
-        <Text style={styles.statusLabel}>Status Koneksi:</Text>
-        <Text style={[styles.statusValue, isScanning ? styles.textActive : styles.textInactive]}>
-          {statusText}
-        </Text>
+      {/* Header */}
+      <Header
+        isScanning={isScanning}
+        statusText={statusText}
+        isDanger={isDanger && !!activeLandmark}
+      />
 
-        {activeLandmark && (
-          <View style={styles.landmarkCard} accessibilityLiveRegion="assertive">
-            <Text style={styles.landmarkLabel}>Titik Terdekat:</Text>
-            <Text style={styles.landmarkValue}>{activeLandmark}</Text>
-            {activeDistance && (
-              <Text style={styles.landmarkMeta}>Perkiraan Jarak: {activeDistance}</Text>
-            )}
-            {motionIntent && motionIntent !== 'UNKNOWN' && (
-              <Text style={styles.landmarkMeta}>
-                Arah Gerak: {motionIntent === 'APPROACHING' ? 'Mendekat ⬇️' : motionIntent === 'DEPARTING' ? 'Menjauh ⬆️' : 'Di Sekitar ⏸️'}
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* === STATE 1: Idle — Belum Navigasi === */}
+        {!isScanning && (
+          <View style={styles.idleContainer}>
+            <View style={styles.welcomeCard}>
+              <Text style={styles.welcomeIcon}>🧭</Text>
+              <Text style={styles.welcomeTitle}>Navigasi Kampus</Text>
+              <Text style={styles.welcomeSubtitle}>
+                Lebih aman, mandiri, dan aksesibel.
               </Text>
-            )}
+            </View>
+
+            <View style={styles.guideCard}>
+              <Text style={styles.guideTitle}>📋 Panduan Singkat:</Text>
+              <Text style={styles.guideText}>
+                Sistem akan memandu arah lorong & bersastra otomatis melalui suara dan getaran.
+              </Text>
+              <View style={styles.guideSteps}>
+                <GuideStep number="1" text="Tekan tombol Mulai Navigasi" />
+                <GuideStep number="2" text="Berjalan mendekati titik landmark" />
+                <GuideStep number="3" text="Dengarkan panduan suara otomatis" />
+              </View>
+            </View>
+
+            <NavigationButton
+              isNavigating={false}
+              onPress={startNavigation}
+              style={styles.mainButton}
+            />
           </View>
         )}
-      </View>
 
-      <View style={styles.controlsContainer}>
-        {!isScanning ? (
-          <TouchableOpacity
-            style={[styles.button, styles.buttonStart]}
-            onPress={startNavigation}
-            accessibilityRole="button"
-            accessibilityLabel="Mulai Navigasi Lingkungan"
-            accessibilityHint="Akan memulai pemindaian Bluetooth untuk mendeteksi area sekitar."
-          >
-            <Text style={styles.buttonText}>MULAI NAVIGASI</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={[styles.button, styles.buttonStop]}
-            onPress={stopNavigation}
-            accessibilityRole="button"
-            accessibilityLabel="Hentikan Navigasi"
-            accessibilityHint="Akan menghentikan pemindaian dan mematikan suara."
-          >
-            <Text style={styles.buttonText}>HENTIKAN</Text>
-          </TouchableOpacity>
+        {/* === STATE 2: Scanning — Memindai, Belum Ada Beacon === */}
+        {isScanning && !activeLandmark && (
+          <View style={styles.scanningContainer}>
+            <View style={styles.scanningCard}>
+              <Text style={styles.scanningIcon}>📡</Text>
+              <Text style={styles.scanningTitle}>Memindai Lingkungan...</Text>
+              <Text style={styles.scanningSubtitle}>
+                Berjalan mendekati titik-titik landmark untuk mendapatkan informasi lokasi.
+              </Text>
+            </View>
+
+            <NavigationButton
+              isNavigating={true}
+              onPress={stopNavigation}
+              style={styles.mainButton}
+            />
+          </View>
         )}
-      </View>
+
+        {/* === STATE 3: Danger — Landmark Bahaya Terdeteksi === */}
+        {isScanning && activeLandmark && isDanger && (
+          <View style={styles.dangerContainer}>
+            <DangerAlert landmarkName={activeLandmark} />
+
+            <DistanceCard
+              distanceText={activeDistance}
+              distanceNumeric={activeDistanceNumeric}
+              isDanger={true}
+            />
+
+            <LandmarkInfo
+              name={activeLandmark}
+              intent={motionIntent}
+              isDanger={true}
+            />
+
+            <NavigationButton
+              isNavigating={true}
+              onPress={stopNavigation}
+              style={styles.mainButton}
+            />
+          </View>
+        )}
+
+        {/* === STATE 4: Navigation — Landmark Normal Terdeteksi === */}
+        {isScanning && activeLandmark && !isDanger && (
+          <View style={styles.navigationContainer}>
+            <View style={styles.detectedBadge}>
+              <Text style={styles.detectedIcon}>✅</Text>
+              <Text style={styles.detectedText}>Tujuan Terdeteksi</Text>
+            </View>
+
+            <LandmarkInfo
+              name={activeLandmark}
+              intent={motionIntent}
+              isDanger={false}
+            />
+
+            <DistanceCard
+              distanceText={activeDistance}
+              distanceNumeric={activeDistanceNumeric}
+              isDanger={false}
+            />
+
+            <NavigationButton
+              isNavigating={true}
+              onPress={stopNavigation}
+              style={styles.mainButton}
+            />
+          </View>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#121212', // Latar belakang gelap (kontras tinggi)
-    padding: 20,
-    justifyContent: 'space-between',
-  },
-  header: {
-    marginTop: 40,
+/* --- Sub-Komponen Inline --- */
+
+function GuideStep({ number, text }: { number: string; text: string }) {
+  return (
+    <View style={guideStepStyles.row}>
+      <View style={guideStepStyles.numberCircle}>
+        <Text style={guideStepStyles.numberText}>{number}</Text>
+      </View>
+      <Text style={guideStepStyles.text}>{text}</Text>
+    </View>
+  );
+}
+
+const guideStepStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
     alignItems: 'center',
+    marginTop: 10,
   },
-  title: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    letterSpacing: 2,
+  numberCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
   },
-  subtitle: {
-    fontSize: 18,
-    color: '#BBBBBB',
+  numberText: {
+    ...Typography.caption,
+    color: Colors.textOnPrimary,
+    fontWeight: '700',
+  },
+  text: {
+    ...Typography.body,
+    color: Colors.textPrimary,
+    flex: 1,
+  },
+});
+
+/* --- Styles Utama --- */
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: Colors.primary, // Agar area di belakang status bar tetap hijau
+  },
+  scrollView: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  content: {
+    padding: 20,
+    paddingBottom: 40,
+    flexGrow: 1,
+  },
+
+  /* Idle State */
+  idleContainer: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  welcomeCard: {
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  welcomeIcon: {
+    fontSize: 48,
+    marginBottom: 12,
+  },
+  welcomeTitle: {
+    ...Typography.h2,
+    color: Colors.primaryDark,
+    textAlign: 'center',
+  },
+  welcomeSubtitle: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  guideCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 32,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  guideTitle: {
+    ...Typography.h3,
+    color: Colors.textPrimary,
+    marginBottom: 8,
+  },
+  guideText: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+  },
+  guideSteps: {
     marginTop: 8,
   },
-  statusContainer: {
+
+  /* Scanning State */
+  scanningContainer: {
     flex: 1,
     justifyContent: 'center',
+  },
+  scanningCard: {
     alignItems: 'center',
+    backgroundColor: Colors.primarySurface,
+    borderRadius: 20,
+    padding: 40,
+    marginBottom: 32,
+    borderWidth: 1,
+    borderColor: Colors.primaryLight,
   },
-  statusLabel: {
-    fontSize: 20,
-    color: '#888888',
-    marginBottom: 8,
+  scanningIcon: {
+    fontSize: 56,
+    marginBottom: 16,
   },
-  statusValue: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-  },
-  textActive: {
-    color: '#4CAF50', // Hijau terang
-  },
-  textInactive: {
-    color: '#F44336', // Merah terang
-  },
-  landmarkCard: {
-    marginTop: 40,
-    padding: 24,
-    backgroundColor: '#1E1E1E',
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: '#4CAF50',
-    width: '100%',
-    alignItems: 'center',
-  },
-  landmarkLabel: {
-    fontSize: 18,
-    color: '#BBBBBB',
-    marginBottom: 8,
-  },
-  landmarkValue: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
+  scanningTitle: {
+    ...Typography.h2,
+    color: Colors.primaryDark,
     textAlign: 'center',
   },
-  landmarkMeta: {
-    fontSize: 16,
-    color: '#81C784',
-    marginTop: 6,
-    fontWeight: '600',
+  scanningSubtitle: {
+    ...Typography.body,
+    color: Colors.textSecondary,
     textAlign: 'center',
+    marginTop: 10,
   },
-  controlsContainer: {
-    marginBottom: 40,
-  },
-  button: {
-    paddingVertical: 24,
-    borderRadius: 16,
-    alignItems: 'center',
+
+  /* Danger State */
+  dangerContainer: {
+    flex: 1,
     justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
   },
-  buttonStart: {
-    backgroundColor: '#2196F3', // Biru terang
+
+  /* Navigation State */
+  navigationContainer: {
+    flex: 1,
+    justifyContent: 'center',
   },
-  buttonStop: {
-    backgroundColor: '#F44336', // Merah peringatan
+  detectedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.primarySurface,
+    alignSelf: 'flex-start',
+    borderRadius: 20,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    marginBottom: 16,
   },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: 1.5,
+  detectedIcon: {
+    fontSize: 16,
+    marginRight: 8,
+  },
+  detectedText: {
+    ...Typography.bodyBold,
+    color: Colors.primaryDark,
+  },
+
+  /* Shared */
+  mainButton: {
+    marginTop: 16,
   },
 });
