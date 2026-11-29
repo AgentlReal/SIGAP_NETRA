@@ -1,27 +1,86 @@
 {
-    "1_101": {
-      "name": "Pintu Masuk Lobi Utama",
-      "description": "Anda sedang berada di pintu masuk utama Gedung Fakultas. Lurus untuk menuju lobi, atau ke kanan menuju tangga.",
-      "isDanger": false
-    },
-    "1_102": {
-      "name": "Tangga Turun Gedung A",
-      "description": "Perhatian, terdapat anak tangga turun {distance} di depan Anda.",
-      "isDanger": true
-    },
-    "1_103": {
-      "name": "Toilet",
-      "description": "Fasilitas toilet berada di sebelah kiri Anda.",
-      "isDanger": false
-    },
-    "1_104": {
-      "name": "Ruang Kelas 101",
-      "description": "Ruang Kelas 101 berada di sebelah kanan Anda.",
-      "isDanger": false
-    },
-    "1_105": {
-      "name": "Kantin Gedung A",
-      "description": "Kantin Gedung A berada di ujung lorong depan Anda.",
-      "isDanger": false
+  "1_101": {
+    "name": "Pintu Masuk Lobi Utama",
+    "description": "Anda sedang berada di pintu masuk utama Gedung Fakultas. Lurus untuk menuju lobi, atau ke kanan menuju tangga.",
+    "isDanger": false,
+    "aliases": [
+      "pintu utama",
+      "pintu masuk",
+      "lobi utama",
+      "gerbang",
+      "lobi",
+      "depan",
+      "portal",
+      "pintu"
+    ],
+    "position": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "1_102": {
+    "name": "Tangga Turun Gedung A",
+    "description": "Perhatian, terdapat anak tangga turun {distance} di depan Anda.",
+    "isDanger": true,
+    "aliases": [
+      "tangga turun gedung a",
+      "tangga turun",
+      "anak tangga",
+      "trap tangga",
+      "tangga gedung",
+      "tangga"
+    ],
+    "position": {
+      "x": 8,
+      "y": 14
+    }
+  },
+  "1_103": {
+    "name": "Toilet",
+    "description": "Fasilitas toilet berada di sebelah kiri Anda.",
+    "isDanger": false,
+    "aliases": [
+      "toilet gedung",
+      "kamar mandi",
+      "toilet",
+      "wc",
+      "restroom",
+      "lavatory"
+    ],
+    "position": {
+      "x": -12,
+      "y": 5
+    }
+  },
+  "1_104": {
+    "name": "Ruang Kelas 101",
+    "description": "Ruang Kelas 101 berada di sebelah kanan Anda.",
+    "isDanger": false,
+    "aliases": [
+      "ruang kelas 101",
+      "kelas 101",
+      "ruang kelas",
+      "kelas"
+    ],
+    "position": {
+      "x": 5,
+      "y": 8
+    }
+  },
+  "1_105": {
+    "name": "Kantin Gedung A",
+    "description": "Kantin Gedung A berada di ujung lorong depan Anda.",
+    "isDanger": false,
+    "aliases": [
+      "kantin gedung a",
+      "kantin gedung",
+      "tempat makan",
+      "cafetaria",
+      "kantin"
+    ],
+    "position": {
+      "x": -8,
+      "y": 18
     }
   }
+}

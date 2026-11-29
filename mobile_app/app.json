@@ -23,7 +23,8 @@
         "android.permission.BLUETOOTH_ADMIN",
         "android.permission.BLUETOOTH_CONNECT",
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ],
       "package": "com.anonymous.mobile_app"
     },
@@ -33,6 +34,16 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Izinkan SIGAP-NETRA mengakses mikrofon untuk asisten suara.",
+          "speechRecognitionPermission": "Izinkan SIGAP-NETRA menggunakan pengenalan suara.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
       [
         "expo-splash-screen",
         {

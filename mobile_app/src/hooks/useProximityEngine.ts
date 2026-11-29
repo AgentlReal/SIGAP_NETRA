@@ -15,6 +15,8 @@ interface LandmarkInfo {
   name: string;
   description: string;
   isDanger: boolean;
+  aliases?: string[];
+  position?: { x: number; y: number };
 }
 
 type LandmarkMap = Record<string, LandmarkInfo>;
@@ -28,6 +30,7 @@ const EVALUATION_INTERVAL_MS = 1000; // Siklus evaluasi multi-beacon arbiter
 export function useProximityEngine() {
   const [isScanning, setIsScanning] = useState(false);
   const [statusText, setStatusText] = useState('Siap Memindai');
+  const [activeBeaconId, setActiveBeaconId] = useState<string | null>(null);
   const [activeLandmark, setActiveLandmark] = useState<string | null>(null);
   const [activeDistance, setActiveDistance] = useState<string | null>(null);
   const [activeDistanceNumeric, setActiveDistanceNumeric] = useState<number | null>(null);
@@ -109,6 +112,7 @@ export function useProximityEngine() {
 
     // 1. Cek timeout jika tidak ada sinyal sama sekali
     if (lastPacketSeenRef.current > 0 && now - lastPacketSeenRef.current > OUT_OF_RANGE_TIMEOUT_MS) {
+      setActiveBeaconId(null);
       setActiveLandmark(null);
       setActiveDistance(null);
       setActiveDistanceNumeric(null);
@@ -154,6 +158,7 @@ export function useProximityEngine() {
 
     // Update state reaktif
     const winnerLandmark = landmarks[winner.beaconId];
+    setActiveBeaconId(winner.beaconId);
     setActiveLandmark(winner.name);
     setActiveDistance(spokenDistance);
     setActiveDistanceNumeric(winnerSnapshot.distance);
@@ -258,6 +263,7 @@ export function useProximityEngine() {
 
     setIsScanning(false);
     setStatusText('Navigasi Dihentikan');
+    setActiveBeaconId(null);
     setActiveLandmark(null);
     setActiveDistance(null);
     setActiveDistanceNumeric(null);
@@ -270,6 +276,7 @@ export function useProximityEngine() {
   return {
     isScanning,
     statusText,
+    activeBeaconId,
     activeLandmark,
     activeDistance,
     activeDistanceNumeric,

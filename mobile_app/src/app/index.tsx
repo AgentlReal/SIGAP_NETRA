@@ -1,17 +1,20 @@
 import React from 'react';
 import { StyleSheet, Text, View, SafeAreaView, StatusBar, ScrollView } from 'react-native';
 import { useProximityEngine } from '../hooks/useProximityEngine';
+import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { Colors, Typography } from '../theme';
 import { Header } from '../components/Header';
 import { DistanceCard } from '../components/DistanceCard';
 import { LandmarkInfo } from '../components/LandmarkInfo';
 import { DangerAlert } from '../components/DangerAlert';
 import { NavigationButton } from '../components/NavigationButton';
+import { VoiceAssistantPanel, VoiceMicFab } from '../components/VoiceAssistantPanel';
 
 export default function App() {
   const {
     isScanning,
     statusText,
+    activeBeaconId,
     activeLandmark,
     activeDistance,
     activeDistanceNumeric,
@@ -21,8 +24,15 @@ export default function App() {
     stopNavigation,
   } = useProximityEngine();
 
+  const voiceAssistant = useVoiceAssistant(activeBeaconId);
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView
+      style={[
+        styles.safeArea,
+        isDanger && !!activeLandmark && styles.safeAreaDanger,
+      ]}
+    >
       <StatusBar
         barStyle="light-content"
         backgroundColor={isDanger && activeLandmark ? Colors.danger : Colors.primary}
@@ -35,114 +45,132 @@ export default function App() {
         isDanger={isDanger && !!activeLandmark}
       />
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* === STATE 1: Idle — Belum Navigasi === */}
-        {!isScanning && (
-          <View style={styles.idleContainer}>
-            <View style={styles.welcomeCard}>
-              <Text style={styles.welcomeIcon}>🧭</Text>
-              <Text style={styles.welcomeTitle}>Navigasi Kampus</Text>
-              <Text style={styles.welcomeSubtitle}>
-                Lebih aman, mandiri, dan aksesibel.
-              </Text>
-            </View>
-
-            <View style={styles.guideCard}>
-              <Text style={styles.guideTitle}>📋 Panduan Singkat:</Text>
-              <Text style={styles.guideText}>
-                Sistem akan memandu arah lorong & bersastra otomatis melalui suara dan getaran.
-              </Text>
-              <View style={styles.guideSteps}>
-                <GuideStep number="1" text="Tekan tombol Mulai Navigasi" />
-                <GuideStep number="2" text="Berjalan mendekati titik landmark" />
-                <GuideStep number="3" text="Dengarkan panduan suara otomatis" />
+      <View style={styles.bodyWrapper}>
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* === STATE 1: Idle — Belum Navigasi === */}
+          {!isScanning && (
+            <View style={styles.idleContainer}>
+              <View style={styles.welcomeCard}>
+                <Text style={styles.welcomeIcon}>🧭</Text>
+                <Text style={styles.welcomeTitle}>Navigasi Kampus</Text>
+                <Text style={styles.welcomeSubtitle}>
+                  Lebih aman, mandiri, dan aksesibel.
+                </Text>
               </View>
+
+              <View style={styles.guideCard}>
+                <Text style={styles.guideTitle}>📋 Panduan Singkat:</Text>
+                <Text style={styles.guideText}>
+                  Sistem akan memandu arah lorong & bersuara otomatis melalui suara dan getaran.
+                </Text>
+                <View style={styles.guideSteps}>
+                  <GuideStep number="1" text="Tekan tombol Mulai Navigasi" />
+                  <GuideStep number="2" text="Berjalan mendekati titik landmark" />
+                  <GuideStep number="3" text="Dengarkan panduan suara otomatis" />
+                </View>
+              </View>
+
+              <NavigationButton
+                isNavigating={false}
+                onPress={startNavigation}
+                style={styles.mainButton}
+              />
             </View>
+          )}
 
-            <NavigationButton
-              isNavigating={false}
-              onPress={startNavigation}
-              style={styles.mainButton}
-            />
-          </View>
-        )}
+          {/* === STATE 2: Scanning — Memindai, Belum Ada Beacon === */}
+          {isScanning && !activeLandmark && (
+            <View style={styles.scanningContainer}>
+              <View style={styles.scanningCard}>
+                <Text style={styles.scanningIcon}>📡</Text>
+                <Text style={styles.scanningTitle}>Memindai Lingkungan...</Text>
+                <Text style={styles.scanningSubtitle}>
+                  Berjalan mendekati titik-titik landmark untuk mendapatkan informasi lokasi.
+                </Text>
+              </View>
 
-        {/* === STATE 2: Scanning — Memindai, Belum Ada Beacon === */}
-        {isScanning && !activeLandmark && (
-          <View style={styles.scanningContainer}>
-            <View style={styles.scanningCard}>
-              <Text style={styles.scanningIcon}>📡</Text>
-              <Text style={styles.scanningTitle}>Memindai Lingkungan...</Text>
-              <Text style={styles.scanningSubtitle}>
-                Berjalan mendekati titik-titik landmark untuk mendapatkan informasi lokasi.
-              </Text>
+              <NavigationButton
+                isNavigating={true}
+                onPress={stopNavigation}
+                style={styles.mainButton}
+              />
             </View>
+          )}
 
-            <NavigationButton
-              isNavigating={true}
-              onPress={stopNavigation}
-              style={styles.mainButton}
-            />
-          </View>
-        )}
+          {/* === STATE 3: Danger — Landmark Bahaya Terdeteksi === */}
+          {isScanning && activeLandmark && isDanger && (
+            <View style={styles.dangerContainer}>
+              <DangerAlert landmarkName={activeLandmark} />
 
-        {/* === STATE 3: Danger — Landmark Bahaya Terdeteksi === */}
-        {isScanning && activeLandmark && isDanger && (
-          <View style={styles.dangerContainer}>
-            <DangerAlert landmarkName={activeLandmark} />
+              <DistanceCard
+                distanceText={activeDistance}
+                distanceNumeric={activeDistanceNumeric}
+                isDanger={true}
+              />
 
-            <DistanceCard
-              distanceText={activeDistance}
-              distanceNumeric={activeDistanceNumeric}
-              isDanger={true}
-            />
+              <LandmarkInfo
+                name={activeLandmark}
+                intent={motionIntent}
+                isDanger={true}
+              />
 
-            <LandmarkInfo
-              name={activeLandmark}
-              intent={motionIntent}
-              isDanger={true}
-            />
-
-            <NavigationButton
-              isNavigating={true}
-              onPress={stopNavigation}
-              style={styles.mainButton}
-            />
-          </View>
-        )}
-
-        {/* === STATE 4: Navigation — Landmark Normal Terdeteksi === */}
-        {isScanning && activeLandmark && !isDanger && (
-          <View style={styles.navigationContainer}>
-            <View style={styles.detectedBadge}>
-              <Text style={styles.detectedIcon}>✅</Text>
-              <Text style={styles.detectedText}>Tujuan Terdeteksi</Text>
+              <NavigationButton
+                isNavigating={true}
+                onPress={stopNavigation}
+                style={styles.mainButton}
+              />
             </View>
+          )}
 
-            <LandmarkInfo
-              name={activeLandmark}
-              intent={motionIntent}
-              isDanger={false}
-            />
+          {/* === STATE 4: Navigation — Landmark Normal Terdeteksi === */}
+          {isScanning && activeLandmark && !isDanger && (
+            <View style={styles.navigationContainer}>
+              <View style={styles.detectedBadge}>
+                <Text style={styles.detectedIcon}>✅</Text>
+                <Text style={styles.detectedText}>Tujuan Terdeteksi</Text>
+              </View>
 
-            <DistanceCard
-              distanceText={activeDistance}
-              distanceNumeric={activeDistanceNumeric}
-              isDanger={false}
-            />
+              <LandmarkInfo
+                name={activeLandmark}
+                intent={motionIntent}
+                isDanger={false}
+              />
 
-            <NavigationButton
-              isNavigating={true}
-              onPress={stopNavigation}
-              style={styles.mainButton}
-            />
-          </View>
-        )}
-      </ScrollView>
+              <DistanceCard
+                distanceText={activeDistance}
+                distanceNumeric={activeDistanceNumeric}
+                isDanger={false}
+              />
+
+              <NavigationButton
+                isNavigating={true}
+                onPress={stopNavigation}
+                style={styles.mainButton}
+              />
+            </View>
+          )}
+
+          {/* Panel Asisten Suara Interaktif (Tersedia di semua state) */}
+          <VoiceAssistantPanel
+            status={voiceAssistant.status}
+            transcript={voiceAssistant.transcript}
+            response={voiceAssistant.response}
+            onChipPress={voiceAssistant.processTextInput}
+            onStop={voiceAssistant.stopAssistant}
+          />
+        </ScrollView>
+
+        {/* FAB Mikrofon Konsisten di Pojok Kanan Bawah */}
+        <VoiceMicFab
+          status={voiceAssistant.status}
+          onStartListening={voiceAssistant.startListening}
+          onStop={voiceAssistant.stopAssistant}
+        />
+      </View>
     </SafeAreaView>
   );
 }
@@ -194,13 +222,20 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.primary, // Agar area di belakang status bar tetap hijau
   },
+  safeAreaDanger: {
+    backgroundColor: Colors.danger,
+  },
+  bodyWrapper: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
   scrollView: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   content: {
     padding: 20,
-    paddingBottom: 40,
+    paddingBottom: 112, // Ruang agar konten paling bawah tidak tertutup FAB mikrofon
     flexGrow: 1,
   },
 
