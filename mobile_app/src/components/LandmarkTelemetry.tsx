@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors, Typography } from '../theme';
 import type { MotionIntent } from '../utils/TrajectoryEstimator';
 
@@ -10,6 +10,7 @@ interface LandmarkTelemetryProps {
   distanceNumeric: number | null;
   intent: MotionIntent;
   isDanger?: boolean;
+  onReplay?: () => void;
 }
 
 const INTENT_META: Record<
@@ -26,7 +27,7 @@ const INTENT_META: Record<
  * Kartu Telemetri Spasial Terpadu (Normal & Mode Bahaya)
  *
  * Menggabungkan nama lokasi, arah gerak, angka jarak tabular-nums,
- * dan bar kedekatan visual tanpa mengulang nama landmark di dua kartu.
+ * bar kedekatan visual, serta dukungan Tap-to-Replay untuk penyandang disabilitas netra.
  */
 export function LandmarkTelemetry({
   name,
@@ -34,11 +35,11 @@ export function LandmarkTelemetry({
   distanceNumeric,
   intent,
   isDanger = false,
+  onReplay,
 }: LandmarkTelemetryProps) {
   const intentMeta = INTENT_META[intent];
   const formattedDistance = distanceNumeric != null ? distanceNumeric.toFixed(1) : '--';
 
-  // Normalisasi bar kedekatan: jarak 0.2m -> 100%, 10m+ -> 8%
   const proximityRatio =
     distanceNumeric != null
       ? Math.max(0.08, Math.min(1, 1 - (distanceNumeric - 0.5) / 9.5))
@@ -49,11 +50,17 @@ export function LandmarkTelemetry({
     : `Tujuan terdeteksi: ${name}. Jarak ${distanceText ?? 'tidak diketahui'}. Arah ${intentMeta.label}.`;
 
   return (
-    <View
+    <TouchableOpacity
       style={[styles.card, isDanger && styles.cardDanger]}
-      accessibilityRole={isDanger ? 'alert' : 'text'}
+      onPress={onReplay}
+      disabled={!onReplay}
+      activeOpacity={0.86}
+      accessibilityRole={onReplay ? 'button' : isDanger ? 'alert' : 'text'}
       accessibilityLiveRegion={isDanger ? 'assertive' : 'polite'}
       accessibilityLabel={accessibilitySummary}
+      accessibilityHint={
+        onReplay ? 'Ketuk dua kali untuk mendengarkan ulang deskripsi lokasi ini.' : undefined
+      }
     >
       {/* Top Banner Status */}
       <View style={[styles.topBand, isDanger && styles.topBandDanger]}>
@@ -128,18 +135,18 @@ export function LandmarkTelemetry({
 
         <View style={[styles.footerRow, isDanger && styles.footerRowDanger]}>
           <Ionicons
-            name="pulse-outline"
-            size={14}
-            color={isDanger ? Colors.dangerDark : Colors.textSecondary}
+            name="volume-medium-outline"
+            size={15}
+            color={isDanger ? Colors.dangerDark : Colors.primary}
             accessible={false}
             importantForAccessibility="no"
           />
           <Text style={[styles.footerText, isDanger && styles.footerTextDanger]}>
-            Propagasi Radio BLE · Jeda Audio 20 dtk
+            Ketuk kartu untuk dengar ulang · Jeda otomatis 20 dtk
           </Text>
         </View>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -305,6 +312,7 @@ const styles = StyleSheet.create({
   footerText: {
     ...Typography.caption,
     color: Colors.textSecondary,
+    flex: 1,
   },
   footerTextDanger: {
     color: Colors.dangerDark,

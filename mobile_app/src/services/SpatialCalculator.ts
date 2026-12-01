@@ -1,8 +1,8 @@
 /**
- * Spatial Calculator — Euclidean Distance & 8-Wind Compass Bearing
+ * Spatial Calculator — Euclidean Distance, 8-Wind Compass Bearing & Relative Body Direction
  *
- * Menghitung jarak dan arah mata angin antara dua titik
- * dalam sistem koordinat kartesius 2D lokal (meter).
+ * Menghitung jarak dan arah mata angin (serta arah relatif hadap tubuh / jarum jam)
+ * antara dua titik dalam sistem koordinat kartesius 2D lokal (meter).
  *
  * Sumbu: +X = Timur, +Y = Utara
  */
@@ -33,6 +33,15 @@ export interface SpatialResult {
   bearingEmoji: string;
   /** Sudut azimuth dalam derajat [0, 360) relatif terhadap sumbu Utara (+Y) */
   azimuthDegrees: number;
+}
+
+export interface RelativeDirectionResult {
+  /** Sudut relatif dari arah hadap pengguna [0, 360) searah jarum jam */
+  relativeAngle: number;
+  /** Posisi jarum jam (1 s.d. 12), di mana 12 = lurus di depan */
+  clockHour: number;
+  /** Frasa arah relatif yang mudah dipahami pengguna tunanetra */
+  phrase: string;
 }
 
 const COMPASS_SECTORS: readonly {
@@ -88,6 +97,42 @@ export class SpatialCalculator {
       }
     }
     return { name: 'Utara', emoji: '⬆️' };
+  }
+
+  /**
+   * Mengonversi azimuth absolut dan heading kompas pengguna menjadi arah relatif tubuh & jarum jam.
+   */
+  public computeRelativeDirection(
+    targetAzimuthDegrees: number,
+    userHeadingDegrees: number,
+  ): RelativeDirectionResult {
+    const relativeAngle = (((targetAzimuthDegrees - userHeadingDegrees) % 360) + 360) % 360;
+    const clockHour = Math.round(relativeAngle / 30) % 12 || 12;
+
+    let zoneLabel: string;
+    if (relativeAngle >= 337.5 || relativeAngle < 22.5) {
+      zoneLabel = 'lurus di depan Anda';
+    } else if (relativeAngle < 67.5) {
+      zoneLabel = 'serong kanan depan';
+    } else if (relativeAngle < 112.5) {
+      zoneLabel = 'di sebelah kanan Anda';
+    } else if (relativeAngle < 157.5) {
+      zoneLabel = 'serong kanan belakang';
+    } else if (relativeAngle < 202.5) {
+      zoneLabel = 'di belakang Anda';
+    } else if (relativeAngle < 247.5) {
+      zoneLabel = 'serong kiri belakang';
+    } else if (relativeAngle < 292.5) {
+      zoneLabel = 'di sebelah kiri Anda';
+    } else {
+      zoneLabel = 'serong kiri depan';
+    }
+
+    return {
+      relativeAngle,
+      clockHour,
+      phrase: `${zoneLabel} (arah jam ${clockHour})`,
+    };
   }
 
   /**

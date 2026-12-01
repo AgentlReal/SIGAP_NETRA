@@ -1,5 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Vibration } from 'react-native';
 import landmarksData from '../data/landmarks.json';
 import { BeaconArbiter, BeaconCandidate } from '../services/BeaconArbiter';
 import { BleScanErrorReason, bleScanner } from '../services/BleScanner';
@@ -23,7 +24,8 @@ type LandmarkMap = Record<string, LandmarkInfo>;
 const landmarks: LandmarkMap = landmarksData;
 
 // Konfigurasi Interval & Cooldown
-const COOLDOWN_MS = 20000; // 20 detik debounce per beacon
+const COOLDOWN_MS = 20000; // 20 detik debounce per beacon (NEAR_ARRIVED)
+const EARLY_DANGER_COOLDOWN_MS = 15000; // 15 detik debounce peringatan dini bahaya (APPROACHING)
 const OUT_OF_RANGE_TIMEOUT_MS = 6000; // 6 detik tanpa paket -> reset beacon
 const EVALUATION_INTERVAL_MS = 1000; // Siklus evaluasi multi-beacon arbiter
 
@@ -35,7 +37,7 @@ interface BeaconSnapshot {
   timestamp: number;
 }
 
-export function useProximityEngine() {
+export function useProximityEngine(speechRate: number = 1.0) {
   const [isScanning, setIsScanning] = useState(false);
   const [statusText, setStatusText] = useState('Siap Memindai');
   const [activeBeaconId, setActiveBeaconId] = useState<string | null>(null);
@@ -44,6 +46,11 @@ export function useProximityEngine() {
   const [activeDistanceNumeric, setActiveDistanceNumeric] = useState<number | null>(null);
   const [isDanger, setIsDanger] = useState<boolean>(false);
   const [motionIntent, setMotionIntent] = useState<MotionIntent>('UNKNOWN');
+
+  // Sinkronkan kecepatan bicara ke koordinator audio
+  useEffect(() => {
+    speechCoordinator.setDefaultRate(speechRate);
+  }, [speechRate]);
 
   // Instance Filter & Estimator per Beacon ID
   const hampelFiltersRef = useRef<Record<string, HampelFilter>>({});
@@ -60,8 +67,25 @@ export function useProximityEngine() {
   // State Riwayat & Snapshot Aktif
   const latestSamplesRef = useRef<Record<string, BeaconSnapshot>>({});
   const cooldownRef = useRef<Record<string, number>>({});
+  const earlyDangerCooldownRef = useRef<Record<string, number>>({});
+  const approachingHapticRef = useRef<Record<string, boolean>>({});
   const lastPacketSeenRef = useRef<number>(0);
   const arbiterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Ref state terkini untuk akses aman dari callback replay
+  const activeBeaconRef = useRef<{
+    isScanning: boolean;
+    beaconId: string | null;
+    distanceText: string | null;
+  }>({ isScanning: false, beaconId: null, distanceText: null });
+
+  useEffect(() => {
+    activeBeaconRef.current = {
+      isScanning,
+      beaconId: activeBeaconId,
+      distanceText: activeDistance,
+    };
+  }, [isScanning, activeBeaconId, activeDistance]);
 
   const clearActiveLandmark = useCallback(() => {
     setActiveBeaconId(null);
@@ -78,31 +102,49 @@ export function useProximityEngine() {
     trajectoryEstimatorsRef.current = {};
     proximityFsmsRef.current = {};
     latestSamplesRef.current = {};
+    approachingHapticRef.current = {};
     lastPacketSeenRef.current = 0;
   }, []);
 
-  const stopNavigation = useCallback(() => {
-    bleScanner.stopScanning();
-    if (arbiterTimerRef.current) {
-      clearInterval(arbiterTimerRef.current);
-      arbiterTimerRef.current = null;
-    }
+  const stopInternal = useCallback(
+    (announceStop: boolean) => {
+      bleScanner.stopScanning();
+      if (arbiterTimerRef.current) {
+        clearInterval(arbiterTimerRef.current);
+        arbiterTimerRef.current = null;
+      }
 
-    setIsScanning(false);
-    setStatusText('Navigasi Dihentikan');
-    clearActiveLandmark();
-    resetAllSignalProcessors();
-    speechCoordinator.stop();
-  }, [clearActiveLandmark, resetAllSignalProcessors]);
+      setIsScanning(false);
+      setStatusText('Navigasi Dihentikan');
+      clearActiveLandmark();
+      resetAllSignalProcessors();
+
+      if (announceStop) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        speechCoordinator.speak('Navigasi dihentikan.', {
+          priority: 'NAVIGATION',
+          language: 'id-ID',
+          skipHistory: true,
+        });
+      } else {
+        speechCoordinator.stop();
+      }
+    },
+    [clearActiveLandmark, resetAllSignalProcessors],
+  );
+
+  const stopNavigation = useCallback(() => {
+    stopInternal(true);
+  }, [stopInternal]);
 
   useEffect(() => {
     return () => {
-      stopNavigation();
+      stopInternal(false);
     };
-  }, [stopNavigation]);
+  }, [stopInternal]);
 
   /**
-   * Pemicu feedback audio TTS dan getaran haptik
+   * Pemicu feedback audio TTS dan getaran haptik pada zona NEAR_ARRIVED
    */
   const triggerFeedback = useCallback((id: string, distanceStr: string) => {
     const landmark = landmarks[id];
@@ -111,27 +153,26 @@ export function useProximityEngine() {
     const now = Date.now();
     const lastTriggered = cooldownRef.current[id] || 0;
 
-    // Cek cooldown per beacon
     if (now - lastTriggered < COOLDOWN_MS) {
       return;
     }
 
-    // Resolusi template token (Proses 9: Token Replacement)
     let speechText = landmark.description;
     if (speechText.includes('{distance}')) {
       speechText = speechText.replace('{distance}', distanceStr);
     }
 
-    // Prioritaskan suara bahaya (preemptive) dibanding navigasi biasa
     const spoke = speechCoordinator.speak(speechText, {
       priority: landmark.isDanger ? 'DANGER' : 'NAVIGATION',
       language: 'id-ID',
-      rate: 0.9,
     });
 
     if (spoke) {
       cooldownRef.current[id] = now;
       if (landmark.isDanger) {
+        if (Platform.OS !== 'web') {
+          Vibration.vibrate([0, 220, 100, 220]);
+        }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       } else {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -140,15 +181,98 @@ export function useProximityEngine() {
   }, []);
 
   /**
+   * Peringatan dini zona APPROACHING (khusus bahaya + haptik ringan suar normal)
+   */
+  const triggerApproachingFeedback = useCallback((id: string, landmark: LandmarkInfo) => {
+    const now = Date.now();
+
+    if (landmark.isDanger) {
+      const lastEarly = earlyDangerCooldownRef.current[id] || 0;
+      if (now - lastEarly < EARLY_DANGER_COOLDOWN_MS) {
+        return;
+      }
+
+      const spoke = speechCoordinator.speak(
+        `Hati-hati, mendekati area bahaya ${landmark.name}.`,
+        {
+          priority: 'DANGER',
+          language: 'id-ID',
+        },
+      );
+
+      if (spoke) {
+        earlyDangerCooldownRef.current[id] = now;
+        if (Platform.OS !== 'web') {
+          Vibration.vibrate([0, 140, 90, 140]);
+        }
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      }
+      return;
+    }
+
+    // Suar non-bahaya: getaran konfirmasi halus satu kali saat pertama masuk radar
+    if (!approachingHapticRef.current[id]) {
+      approachingHapticRef.current[id] = true;
+      Haptics.selectionAsync();
+    }
+  }, []);
+
+  /**
+   * Memutar ulang info landmark aktif secara manual (ketuk kartu untuk dengar ulang)
+   */
+  const replayActiveLandmark = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const current = activeBeaconRef.current;
+
+    if (!current.isScanning) {
+      speechCoordinator.speak(
+        'Navigasi belum aktif. Ketuk tombol Mulai Navigasi di kiri bawah layar.',
+        {
+          priority: 'ASSISTANT',
+          language: 'id-ID',
+          skipHistory: true,
+        },
+      );
+      return;
+    }
+
+    if (!current.beaconId || !landmarks[current.beaconId]) {
+      speechCoordinator.speak(
+        'Masih memindai lingkungan. Belum ada suar landmark terdeteksi di sekitar Anda.',
+        {
+          priority: 'ASSISTANT',
+          language: 'id-ID',
+          skipHistory: true,
+        },
+      );
+      return;
+    }
+
+    const landmark = landmarks[current.beaconId];
+    const distLabel = current.distanceText ?? 'dekat';
+    let desc = landmark.description;
+    if (desc.includes('{distance}')) {
+      desc = desc.replace('{distance}', distLabel);
+    }
+
+    const prefix = landmark.isDanger ? 'Peringatan bahaya: ' : '';
+    const replayText = `${prefix}${landmark.name}, jarak ${distLabel}. ${desc}`;
+    speechCoordinator.speak(replayText, {
+      priority: landmark.isDanger ? 'DANGER' : 'ASSISTANT',
+      language: 'id-ID',
+    });
+  }, []);
+
+  /**
    * Siklus periodik evaluasi arbitrase spasial (MCDM Multi-Beacon Arbiter)
    */
   const evaluateActiveCandidates = useCallback(() => {
     const now = Date.now();
 
-    // 1. Bersihkan snapshot beacon yang sudah kedaluwarsa (> OUT_OF_RANGE_TIMEOUT_MS)
     for (const [beaconId, snapshot] of Object.entries(latestSamplesRef.current)) {
       if (now - snapshot.timestamp > OUT_OF_RANGE_TIMEOUT_MS) {
         delete latestSamplesRef.current[beaconId];
+        delete approachingHapticRef.current[beaconId];
         hampelFiltersRef.current[beaconId]?.reset();
         emaFiltersRef.current[beaconId]?.reset();
         trajectoryEstimatorsRef.current[beaconId]?.reset();
@@ -156,13 +280,11 @@ export function useProximityEngine() {
       }
     }
 
-    // 2. Cek timeout global bila sama sekali tidak ada paket
     if (lastPacketSeenRef.current > 0 && now - lastPacketSeenRef.current > OUT_OF_RANGE_TIMEOUT_MS) {
       clearActiveLandmark();
       return;
     }
 
-    // 3. Kumpulkan kandidat yang berada di zona NEAR_ARRIVED atau APPROACHING
     const candidates: BeaconCandidate[] = [];
 
     for (const [beaconId, snapshot] of Object.entries(latestSamplesRef.current)) {
@@ -183,13 +305,11 @@ export function useProximityEngine() {
       }
     }
 
-    // Jika tidak ada beacon yang berada dalam jangkauan APPROACHING/NEAR, kosongkan landmark aktif
     if (candidates.length === 0) {
       clearActiveLandmark();
       return;
     }
 
-    // 4. Jalankan MCDM Arbiter (Proses 6)
     const winner = arbiterRef.current.selectPrimaryBeacon(candidates, now);
     if (!winner) {
       clearActiveLandmark();
@@ -214,11 +334,12 @@ export function useProximityEngine() {
     setIsDanger(winnerLandmark?.isDanger ?? false);
     setMotionIntent(winnerSnapshot.intent);
 
-    // 5. Jika kandidat pemenang berada di zona NEAR_ARRIVED, picu suara TTS
     if (winnerSnapshot.state === 'NEAR_ARRIVED') {
       triggerFeedback(winner.beaconId, spokenDistance);
+    } else if (winnerSnapshot.state === 'APPROACHING' && winnerLandmark) {
+      triggerApproachingFeedback(winner.beaconId, winnerLandmark);
     }
-  }, [clearActiveLandmark, triggerFeedback]);
+  }, [clearActiveLandmark, triggerApproachingFeedback, triggerFeedback]);
 
   const handleScanError = useCallback(
     (_reason: BleScanErrorReason, message: string) => {
@@ -235,7 +356,7 @@ export function useProximityEngine() {
       speechCoordinator.speak(message, {
         priority: 'DANGER',
         language: 'id-ID',
-        rate: 0.9,
+        skipHistory: true,
       });
     },
     [clearActiveLandmark, resetAllSignalProcessors],
@@ -252,7 +373,7 @@ export function useProximityEngine() {
       speechCoordinator.speak(message, {
         priority: 'DANGER',
         language: 'id-ID',
-        rate: 0.9,
+        skipHistory: true,
       });
       return;
     }
@@ -263,11 +384,9 @@ export function useProximityEngine() {
       (device) => {
         if (!device.manufacturerData) return;
 
-        // PROSES 1: Deserialisasi Biner, Cek Length >= 25, & Validasi UUID AltBeacon
         const parsed = parseAltBeaconManufacturerData(device.manufacturerData);
         if (!parsed) return;
 
-        // Abaikan beacon yang tidak terdaftar di registry lokal agar tidak mengganggu timeout
         if (!landmarks[parsed.beaconId]) return;
 
         const rawRssi = device.rssi;
@@ -295,23 +414,18 @@ export function useProximityEngine() {
           });
         }
 
-        // PROSES 3: Eliminasi Outlier (Hampel Filter)
         const cleanRssi = hampelFiltersRef.current[beaconId].filter(rawRssi);
-
-        // PROSES 2: Penghalusan Sinyal Adaptif (Adaptive EMA)
         const smoothedRssi = emaFiltersRef.current[beaconId].filter(cleanRssi);
-
-        // PROSES 4: Estimasi Jarak Log-Distance Path Loss
         const estimatedDistance = pathLossEstimatorRef.current.estimateDistance(
           smoothedRssi,
           txPower,
         );
-
-        // PROSES 7: Estimasi Tren Vektor Trajektori (OLS Linear Regression)
         const trajectory = trajectoryEstimatorsRef.current[beaconId].addSample(smoothedRssi, now);
-
-        // PROSES 5: Mesin Status Kedekatan dengan Kontrol Histeresis (FSM Schmitt Trigger)
         const fsmResult = proximityFsmsRef.current[beaconId].update(smoothedRssi);
+
+        if (fsmResult.currentState === 'OUT_OF_RANGE') {
+          delete approachingHapticRef.current[beaconId];
+        }
 
         latestSamplesRef.current[beaconId] = {
           rssi: smoothedRssi,
@@ -331,6 +445,13 @@ export function useProximityEngine() {
     setStatusText('Memindai Lingkungan...');
     setIsScanning(true);
 
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    speechCoordinator.speak('Navigasi aktif. Memindai lingkungan.', {
+      priority: 'NAVIGATION',
+      language: 'id-ID',
+      skipHistory: true,
+    });
+
     if (arbiterTimerRef.current) clearInterval(arbiterTimerRef.current);
     arbiterTimerRef.current = setInterval(evaluateActiveCandidates, EVALUATION_INTERVAL_MS);
   }, [evaluateActiveCandidates, handleScanError, resetAllSignalProcessors]);
@@ -346,5 +467,6 @@ export function useProximityEngine() {
     motionIntent,
     startNavigation,
     stopNavigation,
+    replayActiveLandmark,
   };
 }

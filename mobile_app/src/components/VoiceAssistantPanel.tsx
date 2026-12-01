@@ -1,19 +1,36 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { VoiceAssistantStatus } from '../hooks/useVoiceAssistant';
 import { Colors, Typography } from '../theme';
 
 interface QuickPrompt {
   label: string;
   query: string;
+  hint: string;
 }
 
 const QUICK_PROMPTS: readonly QuickPrompt[] = [
-  { label: 'Landmark terdekat', query: 'Mana landmark terdekat?' },
-  { label: 'Semua titik', query: 'Apa saja landmark yang ada?' },
-  { label: 'Arah toilet', query: 'Di mana toilet?' },
-  { label: 'Arah tangga', query: 'Di mana tangga turun?' },
+  {
+    label: 'Di mana saya?',
+    query: 'Di mana saya sekarang?',
+    hint: 'Menanyakan posisi landmark terdekat Anda saat ini.',
+  },
+  {
+    label: 'Terdekat',
+    query: 'Mana landmark terdekat?',
+    hint: 'Menanyakan tiga fasilitas terdekat dari lokasi Anda.',
+  },
+  {
+    label: 'Cek bahaya',
+    query: 'Ada bahaya di sekitar?',
+    hint: 'Memeriksa jarak dan arah ke titik bahaya seperti tangga turun.',
+  },
+  {
+    label: 'Semua titik',
+    query: 'Apa saja landmark yang ada?',
+    hint: 'Mendengarkan daftar seluruh landmark yang terdaftar.',
+  },
 ];
 
 const STATUS_LABELS: Record<VoiceAssistantStatus, string> = {
@@ -108,30 +125,29 @@ interface VoiceQuickPromptsProps {
 }
 
 /**
- * Strip horizontal ringkas bebas emoji di atas dock aksi.
- * Memudahkan pengujian cepat atau interaksi satu sentuhan tanpa mikrofon.
+ * Grid 2x2 ringkas bebas emoji di atas dock aksi.
+ * Seluruh 4 pertanyaan inti terlihat langsung tanpa perlu geser horizontal di layar 360dp.
  */
 export function VoiceQuickPrompts({ onPromptPress }: VoiceQuickPromptsProps) {
   return (
-    <View style={styles.promptStripWrapper}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.promptStripContent}
-      >
+    <View style={styles.promptGridWrapper}>
+      <View style={styles.promptGrid}>
         {QUICK_PROMPTS.map((item) => (
           <TouchableOpacity
             key={item.label}
-            style={styles.promptPill}
+            style={styles.promptCell}
             onPress={() => onPromptPress(item.query)}
             activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel={`Tanyakan: ${item.query}`}
+            accessibilityHint={item.hint}
           >
-            <Text style={styles.promptPillText}>{item.label}</Text>
+            <Text style={styles.promptCellText} numberOfLines={1}>
+              {item.label}
+            </Text>
           </TouchableOpacity>
         ))}
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -206,28 +222,32 @@ const styles = StyleSheet.create({
     color: Colors.primaryDark,
     marginTop: 2,
   },
-  promptStripWrapper: {
+  promptGridWrapper: {
     backgroundColor: Colors.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.divider,
-    paddingVertical: 9,
-  },
-  promptStripContent: {
     paddingHorizontal: 16,
-    gap: 8,
-    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 4,
   },
-  promptPill: {
+  promptGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  promptCell: {
+    width: '48.5%',
+    flexGrow: 1,
     backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    minHeight: 38,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  promptPillText: {
+  promptCellText: {
     fontSize: 13,
     fontWeight: '600',
     color: Colors.textPrimary,

@@ -1,11 +1,18 @@
 /**
  * Offline Deterministic Intent Parser
  *
- * Mengklasifikasikan teks bahasa Indonesia ke dalam 4 intent
+ * Mengklasifikasikan teks bahasa Indonesia ke dalam intent terstruktur
  * menggunakan regex pattern matching dan ekstraksi query target.
  */
 
-export type VoiceIntent = 'NEAREST_LANDMARKS' | 'LIST_ALL' | 'FIND_SPECIFIC' | 'UNKNOWN';
+export type VoiceIntent =
+  | 'REPEAT_LAST'
+  | 'CURRENT_LOCATION'
+  | 'DANGER_CHECK'
+  | 'NEAREST_LANDMARKS'
+  | 'LIST_ALL'
+  | 'FIND_SPECIFIC'
+  | 'UNKNOWN';
 
 export interface ParsedIntent {
   intent: VoiceIntent;
@@ -21,8 +28,27 @@ const QUERY_FILLER_WORDS = new Set([
   'ada', 'saya', 'aku', 'kami', 'apa', 'mana', 'dimana', 'berapa',
   'bisa', 'tolong', 'coba', 'dong', 'ya', 'nih', 'sih', 'lah', 'kah',
   'arah', 'jarak', 'letak', 'posisi', 'lokasi', 'cari', 'carikan',
-  'tunjukkan', 'menuju', 'sampai', 'sekitar', 'area', 'sini',
+  'tunjukkan', 'menuju', 'sampai', 'sekitar', 'area', 'sini', 'sekarang',
 ]);
+
+/** Pola permintaan ulang info terakhir */
+const REPEAT_PATTERNS: RegExp[] = [
+  /\b(ulangi|ulang|baca ulang|dengar ulang|sebutkan ulang)\b/,
+  /\b(apa tadi|tadi apa|maaf tadi)\b/,
+];
+
+/** Pola pertanyaan posisi pengguna saat ini */
+const CURRENT_LOCATION_PATTERNS: RegExp[] = [
+  /\b(di\s*mana\s+(saya|aku|kita)|saya\s+(ada\s+)?di\s*mana|aku\s+(ada\s+)?di\s*mana)\b/,
+  /\b(posisi\s+(saya|aku|sekarang)|lokasi\s+(saya|aku|sekarang)|sedang\s+di\s*mana)\b/,
+];
+
+/** Pola pertanyaan pengecekan bahaya sekitar */
+const DANGER_CHECK_PATTERNS: RegExp[] = [
+  /\b(ada\s+bahaya|cek\s+bahaya|titik\s+bahaya|area\s+bahaya|peringatan\s+bahaya|waspada\s+apa)\b/,
+  /\bbahaya\b.*\b(mana|terdekat|sekitar|depan|apa)\b/,
+  /\b(mana|apa)\b.*\bbahaya\b/,
+];
 
 /** Pola pertanyaan landmark terdekat */
 const NEAREST_PATTERNS: RegExp[] = [
@@ -69,8 +95,6 @@ export class VoiceIntentParser {
 
   /**
    * Klasifikasi intent dari teks input.
-   * @param rawText Teks mentah transkripsi suara atau simulation chip
-   * @param knownAliases Daftar opsional alias/nama landmark untuk mencocokkan input singkat (misal "toilet")
    */
   public parse(rawText: string, knownAliases: string[] = []): ParsedIntent {
     const normalized = this.normalize(rawText);
@@ -79,29 +103,42 @@ export class VoiceIntentParser {
       return { intent: 'UNKNOWN', targetQuery: null, normalizedText: normalized };
     }
 
-    // 1. Prioritas pertama: NEAREST_LANDMARKS (dicek sebelum 'mana' agar "Mana landmark terdekat" tidak salah klasifikasi)
+    // 1. REPEAT_LAST
+    for (const pattern of REPEAT_PATTERNS) {
+      if (pattern.test(normalized)) {
+        return { intent: 'REPEAT_LAST', targetQuery: null, normalizedText: normalized };
+      }
+    }
+
+    // 2. CURRENT_LOCATION (dicek sebelum FIND_SPECIFIC agar "Di mana saya" tidak jadi target "saya")
+    for (const pattern of CURRENT_LOCATION_PATTERNS) {
+      if (pattern.test(normalized)) {
+        return { intent: 'CURRENT_LOCATION', targetQuery: null, normalizedText: normalized };
+      }
+    }
+
+    // 3. DANGER_CHECK (dicek sebelum NEAREST_LANDMARKS agar "Bahaya terdekat" masuk sini)
+    for (const pattern of DANGER_CHECK_PATTERNS) {
+      if (pattern.test(normalized)) {
+        return { intent: 'DANGER_CHECK', targetQuery: null, normalizedText: normalized };
+      }
+    }
+
+    // 4. NEAREST_LANDMARKS
     for (const pattern of NEAREST_PATTERNS) {
       if (pattern.test(normalized)) {
-        return {
-          intent: 'NEAREST_LANDMARKS',
-          targetQuery: null,
-          normalizedText: normalized,
-        };
+        return { intent: 'NEAREST_LANDMARKS', targetQuery: null, normalizedText: normalized };
       }
     }
 
-    // 2. Prioritas kedua: LIST_ALL
+    // 5. LIST_ALL
     for (const pattern of LIST_ALL_PATTERNS) {
       if (pattern.test(normalized)) {
-        return {
-          intent: 'LIST_ALL',
-          targetQuery: null,
-          normalizedText: normalized,
-        };
+        return { intent: 'LIST_ALL', targetQuery: null, normalizedText: normalized };
       }
     }
 
-    // 3. Prioritas ketiga: FIND_SPECIFIC berdasarkan kata tanya lokasi
+    // 6. FIND_SPECIFIC berdasarkan kata tanya lokasi
     for (const pattern of SPECIFIC_LOCATION_PATTERNS) {
       if (pattern.test(normalized)) {
         const target = this.extractTargetQuery(normalized);
@@ -113,7 +150,7 @@ export class VoiceIntentParser {
       }
     }
 
-    // 4. Fallback: jika pengguna langsung menyebut nama/alias landmark (misal "toilet" atau "tangga turun")
+    // 7. Fallback alias langsung (misal "toilet" atau "tangga turun")
     if (knownAliases.length > 0) {
       const target = this.extractTargetQuery(normalized);
       const candidate = target.length > 0 ? target : normalized;

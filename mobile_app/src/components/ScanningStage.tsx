@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -12,13 +12,14 @@ import { Colors, Typography } from '../theme';
 
 interface ScanningStageProps {
   landmarkCount?: number;
+  onReplay?: () => void;
 }
 
 /**
  * Tampilan State Pemindaian Aktif dengan animasi radar pulsa halus.
- * Memberi umpan balik visual yang tenang dan jelas tanpa elemen dekoratif berlebihan.
+ * Dapat diketuk untuk mendengarkan konfirmasi status pemindaian secara audio.
  */
-export function ScanningStage({ landmarkCount = 5 }: ScanningStageProps) {
+export function ScanningStage({ landmarkCount = 5, onReplay }: ScanningStageProps) {
   const pulse = useSharedValue(0);
 
   useEffect(() => {
@@ -35,10 +36,16 @@ export function ScanningStage({ landmarkCount = 5 }: ScanningStageProps) {
   }));
 
   return (
-    <View
+    <TouchableOpacity
       style={styles.card}
-      accessibilityRole="text"
-      accessibilityLabel="Memindai lingkungan sekitar. Berjalan menyusuri koridor untuk mendeteksi suar landmark."
+      onPress={onReplay}
+      disabled={!onReplay}
+      activeOpacity={0.88}
+      accessibilityRole={onReplay ? 'button' : 'text'}
+      accessibilityLabel="Memindai lingkungan sekitar. Belum ada suar landmark terdeteksi."
+      accessibilityHint={
+        onReplay ? 'Ketuk dua kali untuk mendengarkan status pemindaian saat ini.' : undefined
+      }
       accessibilityLiveRegion="polite"
     >
       <View style={styles.radarContainer} accessible={false} importantForAccessibility="no">
@@ -69,16 +76,16 @@ export function ScanningStage({ landmarkCount = 5 }: ScanningStageProps) {
         <View style={styles.metaDivider} />
         <View style={styles.metaItem}>
           <Ionicons
-            name="location-outline"
+            name="volume-medium-outline"
             size={14}
             color={Colors.primary}
             accessible={false}
             importantForAccessibility="no"
           />
-          <Text style={styles.metaText}>{landmarkCount} Titik Terdaftar</Text>
+          <Text style={styles.metaText}>Ketuk untuk cek suara ({landmarkCount} titik)</Text>
         </View>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -151,7 +158,8 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.divider,
     width: '100%',
     justifyContent: 'center',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
   },
   metaItem: {
     flexDirection: 'row',

@@ -6,6 +6,8 @@ export interface SpeakOptions {
   priority: SpeechPriority;
   language?: string;
   rate?: number;
+  /** Jangan simpan ke riwayat replay bila hanya berupa pesan sistem singkat */
+  skipHistory?: boolean;
   onStart?: () => void;
   onDone?: () => void;
   onStopped?: () => void;
@@ -24,6 +26,8 @@ export interface SpeakOptions {
 export class SpeechCoordinator {
   private currentPriority: SpeechPriority | null = null;
   private isListeningMic = false;
+  private defaultRate = 1.0;
+  private lastSpokenText: string | null = null;
   private activeCallbacks: Pick<SpeakOptions, 'onDone' | 'onStopped' | 'onError'> | null = null;
   private utteranceToken = 0;
 
@@ -33,6 +37,18 @@ export class SpeechCoordinator {
 
   public isMicListening(): boolean {
     return this.isListeningMic;
+  }
+
+  public setDefaultRate(rate: number): void {
+    this.defaultRate = Math.max(0.5, Math.min(2.0, rate));
+  }
+
+  public getDefaultRate(): number {
+    return this.defaultRate;
+  }
+
+  public getLastSpokenText(): string | null {
+    return this.lastSpokenText;
   }
 
   public getCurrentPriority(): SpeechPriority | null {
@@ -55,7 +71,6 @@ export class SpeechCoordinator {
       return true;
     }
 
-    // ASSISTANT tidak boleh memutus peringatan DANGER yang sedang berbunyi
     if (priority === 'ASSISTANT' && this.currentPriority === 'DANGER') {
       return false;
     }
@@ -68,7 +83,8 @@ export class SpeechCoordinator {
    * Mengembalikan true jika pesan dijadwalkan untuk dibacakan, false jika dilewati.
    */
   public speak(text: string, options: SpeakOptions): boolean {
-    if (!text.trim() || !this.canSpeak(options.priority)) {
+    const cleanText = text.trim();
+    if (!cleanText || !this.canSpeak(options.priority)) {
       return false;
     }
 
@@ -80,6 +96,10 @@ export class SpeechCoordinator {
       onError: options.onError,
     };
     this.currentPriority = options.priority;
+
+    if (!options.skipHistory) {
+      this.lastSpokenText = cleanText;
+    }
 
     try {
       Speech.stop();
@@ -102,9 +122,9 @@ export class SpeechCoordinator {
     };
 
     try {
-      Speech.speak(text, {
+      Speech.speak(cleanText, {
         language: options.language ?? 'id-ID',
-        rate: options.rate ?? 0.9,
+        rate: options.rate ?? this.defaultRate,
         onDone: () => clearIfCurrent(options.onDone),
         onStopped: () => clearIfCurrent(options.onStopped),
         onError: () => clearIfCurrent(options.onError),

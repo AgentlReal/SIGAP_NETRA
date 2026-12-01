@@ -1,25 +1,35 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors, Typography } from '../theme';
 
 interface HeaderProps {
   isScanning: boolean;
   statusText: string;
   isDanger?: boolean;
+  speechRate?: number;
+  onCycleSpeechRate?: () => void;
 }
 
 /**
  * Header bar arsitektural ringkas dan kontras tinggi.
- * Menampilkan identitas sistem dan badge status koneksi BLE.
+ * Menampilkan identitas sistem, tombol tempo suara TTS, dan badge status koneksi BLE.
  */
-export function Header({ isScanning, statusText, isDanger = false }: HeaderProps) {
+export function Header({
+  isScanning,
+  statusText,
+  isDanger = false,
+  speechRate = 1.0,
+  onCycleSpeechRate,
+}: HeaderProps) {
   const badgeLabel = isDanger ? 'BAHAYA' : isScanning ? 'MEMINDAI' : 'SIAP';
   const badgeIcon: React.ComponentProps<typeof Ionicons>['name'] = isDanger
     ? 'warning'
     : isScanning
       ? 'radio'
       : 'bluetooth';
+
+  const rateText = `${speechRate % 1 === 0 ? speechRate.toFixed(1) : Number(speechRate.toFixed(2))}x`;
 
   return (
     <View
@@ -32,22 +42,43 @@ export function Header({ isScanning, statusText, isDanger = false }: HeaderProps
           <Text style={styles.subtitle}>NAVIGASI BLE · OFFLINE</Text>
         </View>
 
-        <View
-          style={[
-            styles.badge,
-            isScanning && !isDanger && styles.badgeActive,
-            isDanger && styles.badgeDanger,
-          ]}
-        >
-          <Ionicons
-            name={badgeIcon}
-            size={14}
-            color={Colors.textOnPrimary}
-            style={styles.badgeIcon}
-            accessible={false}
-            importantForAccessibility="no"
-          />
-          <Text style={styles.badgeText}>{badgeLabel}</Text>
+        <View style={styles.rightControls}>
+          {onCycleSpeechRate && (
+            <TouchableOpacity
+              style={[styles.rateButton, isDanger && styles.rateButtonDanger]}
+              onPress={onCycleSpeechRate}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Kecepatan suara ${rateText}. Ketuk dua kali untuk mengubah tempo bicara.`}
+            >
+              <Ionicons
+                name="speedometer-outline"
+                size={13}
+                color={Colors.textOnPrimary}
+                accessible={false}
+                importantForAccessibility="no"
+              />
+              <Text style={styles.rateText}>{rateText}</Text>
+            </TouchableOpacity>
+          )}
+
+          <View
+            style={[
+              styles.badge,
+              isScanning && !isDanger && styles.badgeActive,
+              isDanger && styles.badgeDanger,
+            ]}
+          >
+            <Ionicons
+              name={badgeIcon}
+              size={14}
+              color={Colors.textOnPrimary}
+              style={styles.badgeIcon}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+            <Text style={styles.badgeText}>{badgeLabel}</Text>
+          </View>
         </View>
       </View>
 
@@ -88,7 +119,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 8,
   },
   brandBlock: {
     flex: 1,
@@ -102,12 +133,40 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.72)',
     marginTop: 2,
   },
+  rightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    minHeight: 32,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    gap: 4,
+  },
+  rateButtonDanger: {
+    backgroundColor: Colors.dangerDark,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  rateText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textOnPrimary,
+    fontVariant: ['tabular-nums'],
+  },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
+    minHeight: 32,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.25)',

@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo } from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Platform, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../components/Header';
@@ -8,12 +9,21 @@ import { BottomActionDock } from '../components/NavigationButton';
 import { ScanningStage } from '../components/ScanningStage';
 import { VoiceQuickPrompts, VoiceTranscriptCard } from '../components/VoiceAssistantPanel';
 import landmarksData from '../data/landmarks.json';
+import { useCompassHeading } from '../hooks/useCompassHeading';
 import { useProximityEngine } from '../hooks/useProximityEngine';
 import { useVoiceAssistant, VoiceAssistantStatus } from '../hooks/useVoiceAssistant';
+import { speechCoordinator } from '../services/SpeechCoordinator';
 import { Colors, Typography } from '../theme';
 import type { MotionIntent } from '../utils/TrajectoryEstimator';
 
 const LANDMARK_COUNT = Object.keys(landmarksData).length;
+const SPEECH_RATES = [1.0, 1.25, 1.5, 0.85] as const;
+const RATE_LABELS: Record<number, string> = {
+  0.85: 'Kecepatan suara lambat',
+  1.0: 'Kecepatan suara normal',
+  1.25: 'Kecepatan suara cepat',
+  1.5: 'Kecepatan suara sangat cepat',
+};
 
 type WebPreviewMode = 'scanning' | 'navigation' | 'danger' | null;
 
@@ -29,7 +39,11 @@ function getWebPreviewMode(): WebPreviewMode {
 }
 
 export default function App() {
-  const engine = useProximityEngine();
+  const [rateIndex, setRateIndex] = useState(0);
+  const speechRate = SPEECH_RATES[rateIndex];
+
+  const engine = useProximityEngine(speechRate);
+  const compassHeading = useCompassHeading();
   const previewMode = useMemo(() => getWebPreviewMode(), []);
 
   const effectiveActiveBeaconId =
@@ -39,9 +53,32 @@ export default function App() {
         ? '1_102'
         : engine.activeBeaconId;
 
-  const voiceAssistant = useVoiceAssistant(effectiveActiveBeaconId);
+  const activeDistance =
+    previewMode === 'navigation'
+      ? 'sekitar 1 meter'
+      : previewMode === 'danger'
+        ? 'sekitar 1 meter'
+        : engine.activeDistance;
 
-  // Override visual state hanya bila parameter ?preview= aktif di Web
+  const voiceAssistant = useVoiceAssistant(effectiveActiveBeaconId, {
+    userHeadingDegrees: compassHeading,
+    activeDistanceText: activeDistance,
+  });
+
+  const handleCycleSpeechRate = useCallback(() => {
+    const nextIdx = (rateIndex + 1) % SPEECH_RATES.length;
+    const nextRate = SPEECH_RATES[nextIdx];
+    setRateIndex(nextIdx);
+    speechCoordinator.setDefaultRate(nextRate);
+    Haptics.selectionAsync();
+    speechCoordinator.speak(RATE_LABELS[nextRate] ?? `Kecepatan suara ${nextRate} kali`, {
+      priority: 'ASSISTANT',
+      language: 'id-ID',
+      rate: nextRate,
+      skipHistory: true,
+    });
+  }, [rateIndex]);
+
   const isScanning = previewMode ? true : engine.isScanning;
   const isDanger = previewMode ? previewMode === 'danger' : engine.isDanger;
   const activeLandmark =
@@ -52,12 +89,6 @@ export default function App() {
         : previewMode === 'danger'
           ? 'Tangga Turun Gedung A'
           : engine.activeLandmark;
-  const activeDistance =
-    previewMode === 'navigation'
-      ? 'sekitar 1 meter'
-      : previewMode === 'danger'
-        ? 'sekitar 1 meter'
-        : engine.activeDistance;
   const activeDistanceNumeric =
     previewMode === 'navigation'
       ? 1.4
@@ -77,7 +108,7 @@ export default function App() {
       : voiceAssistant.transcript;
   const voiceResponse =
     previewMode === 'navigation' && !voiceAssistant.response
-      ? 'Toilet berjarak 13 meter ke arah Barat Laut dari posisi Anda di Pintu Masuk Lobi Utama.'
+      ? 'Toilet berjarak 13 meter serong kiri depan (arah jam 11) dari posisi Anda di Pintu Masuk Lobi Utama.'
       : voiceAssistant.response;
 
   const dangerActive = isScanning && isDanger && !!activeLandmark;
@@ -91,14 +122,16 @@ export default function App() {
         backgroundColor={dangerActive ? Colors.danger : Colors.primary}
       />
 
-      {/* Zona 1: Header Status Tetap */}
+      {/* Zona 1: Header Status Tetap + Pengaturan Tempo Suara */}
       <Header
         isScanning={isScanning}
         statusText={statusText}
         isDanger={dangerActive}
+        speechRate={speechRate}
+        onCycleSpeechRate={handleCycleSpeechRate}
       />
 
-      {/* Zona 2: Main Telemetry Stage (Scrollable bila konten panjang) */}
+      {/* Zona 2: Main Telemetry Stage */}
       <View style={styles.stageWrapper}>
         <ScrollView
           style={styles.scrollView}
@@ -119,7 +152,9 @@ export default function App() {
                   />
                   <Text style={styles.readinessText}>Offline-First Siap</Text>
                 </View>
-                <Text style={styles.readinessCount}>{LANDMARK_COUNT} Titik Lokal</Text>
+                <Text style={styles.readinessCount}>
+                  {compassHeading != null ? `${LANDMARK_COUNT} Titik · Kompas Aktif` : `${LANDMARK_COUNT} Titik Lokal`}
+                </Text>
               </View>
 
               <View style={styles.heroHeader}>
@@ -140,13 +175,13 @@ export default function App() {
                 <GuideStep
                   number="02"
                   title="Berjalan di Koridor"
-                  description="Aplikasi memantau jarak sinyal BLE di sekitar Anda."
+                  description="Getaran dini aktif saat mendekati area tangga atau titik bahaya."
                 />
                 <View style={styles.stepDivider} />
                 <GuideStep
                   number="03"
-                  title="Terima Panduan & Tanya Suara"
-                  description="Dengarkan info otomatis atau gunakan Tanya Suara di kanan bawah."
+                  title="Dengar Ulang & Tanya Suara"
+                  description="Ketuk kartu lokasi untuk dengar ulang atau gunakan Tanya Suara di kanan bawah."
                 />
               </View>
             </View>
@@ -155,11 +190,14 @@ export default function App() {
           {/* STATE 2: Scanning — Memindai, Belum Ada Suar */}
           {isScanning && !activeLandmark && (
             <View style={styles.centeredStage}>
-              <ScanningStage landmarkCount={LANDMARK_COUNT} />
+              <ScanningStage
+                landmarkCount={LANDMARK_COUNT}
+                onReplay={engine.replayActiveLandmark}
+              />
             </View>
           )}
 
-          {/* STATE 3 & 4: Navigation Normal & Hazard Alert (Unified Telemetry) */}
+          {/* STATE 3 & 4: Navigation Normal & Hazard Alert (Unified Telemetry + Tap-to-Replay) */}
           {isScanning && activeLandmark && (
             <View style={styles.centeredStage}>
               <LandmarkTelemetry
@@ -168,11 +206,12 @@ export default function App() {
                 distanceNumeric={activeDistanceNumeric}
                 intent={motionIntent}
                 isDanger={isDanger}
+                onReplay={engine.replayActiveLandmark}
               />
             </View>
           )}
 
-          {/* Kartu Transkrip & Jawaban Suara (hanya tampil saat aktif/ada jawaban) */}
+          {/* Kartu Transkrip & Jawaban Suara */}
           <VoiceTranscriptCard
             status={voiceStatus}
             transcript={voiceTranscript}
@@ -181,7 +220,7 @@ export default function App() {
           />
         </ScrollView>
 
-        {/* Zona 3: Strip Pertanyaan Cepat + Fixed Bottom Action Dock */}
+        {/* Zona 3: Grid 2x2 Quick Prompts + Fixed Bottom Action Dock */}
         <VoiceQuickPrompts onPromptPress={voiceAssistant.processTextInput} />
         <BottomActionDock
           isNavigating={isScanning}
@@ -266,7 +305,7 @@ const styles = StyleSheet.create({
   },
   stageContent: {
     paddingHorizontal: 16,
-    paddingVertical: 18,
+    paddingVertical: 16,
     flexGrow: 1,
     justifyContent: 'center',
   },
@@ -276,7 +315,7 @@ const styles = StyleSheet.create({
 
   /* Idle State */
   idleContainer: {
-    gap: 16,
+    gap: 14,
   },
   readinessBar: {
     flexDirection: 'row',

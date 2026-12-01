@@ -1,7 +1,7 @@
 /**
  * Voice Query Service — Orkestrator utama asisten suara
  *
- * Menerima teks transkripsi + konteks beacon aktif,
+ * Menerima teks transkripsi + konteks beacon aktif + heading kompas opsional,
  * mengembalikan kalimat respons siap dibacakan TTS.
  */
 
@@ -19,6 +19,12 @@ export interface LandmarkEntry {
 
 export type LandmarkRegistry = Record<string, LandmarkEntry>;
 
+export interface VoiceQueryContextOptions {
+  userHeadingDegrees?: number | null;
+  lastSpokenText?: string | null;
+  activeDistanceText?: string | null;
+}
+
 export interface VoiceQueryResult {
   intent: VoiceIntent;
   transcript: string;
@@ -27,7 +33,7 @@ export interface VoiceQueryResult {
 }
 
 const UNKNOWN_RESPONSE =
-  'Maaf, saya hanya dapat menjawab tiga pertanyaan: landmark terdekat, semua landmark yang ada, atau arah ke landmark spesifik seperti toilet atau tangga.';
+  'Maaf, saya dapat menjawab lokasi Anda saat ini, landmark terdekat, cek area bahaya, semua landmark, arah ke titik tertentu, atau mengulangi info terakhir.';
 
 export class VoiceQueryService {
   private readonly parser = new VoiceIntentParser();
@@ -44,22 +50,52 @@ export class VoiceQueryService {
   }
 
   /**
-   * Memproses pertanyaan suara dan menghasilkan respons terstruktur.
-   * @param rawText Teks transkripsi dari STT atau simulation chip
-   * @param activeBeaconId ID beacon aktif saat ini (null jika tidak ada sinyal)
+   * Memformat arah menjadi arah relatif tubuh (jika kompas tersedia) atau 8-mata angin.
    */
-  public processQuery(rawText: string, activeBeaconId: string | null): VoiceQueryResult {
+  private formatDirection(
+    origin: Position2D,
+    target: Position2D,
+    userHeadingDegrees?: number | null,
+  ): string {
+    const spatialResult = this.spatial.compute(origin, target);
+    if (typeof userHeadingDegrees === 'number' && Number.isFinite(userHeadingDegrees)) {
+      const rel = this.spatial.computeRelativeDirection(
+        spatialResult.azimuthDegrees,
+        userHeadingDegrees,
+      );
+      return rel.phrase;
+    }
+    return `ke arah ${spatialResult.bearing}`;
+  }
+
+  /**
+   * Memproses pertanyaan suara dan menghasilkan respons terstruktur.
+   */
+  public processQuery(
+    rawText: string,
+    activeBeaconId: string | null,
+    options: VoiceQueryContextOptions = {},
+  ): VoiceQueryResult {
     const parsed = this.parser.parse(rawText, this.knownAliases);
 
     switch (parsed.intent) {
+      case 'REPEAT_LAST':
+        return this.handleRepeatLast(rawText, options);
+
+      case 'CURRENT_LOCATION':
+        return this.handleCurrentLocation(rawText, activeBeaconId, options);
+
+      case 'DANGER_CHECK':
+        return this.handleDangerCheck(rawText, activeBeaconId, options);
+
       case 'LIST_ALL':
         return this.handleListAll(rawText);
 
       case 'NEAREST_LANDMARKS':
-        return this.handleNearest(rawText, activeBeaconId);
+        return this.handleNearest(rawText, activeBeaconId, options);
 
       case 'FIND_SPECIFIC':
-        return this.handleSpecific(rawText, parsed.targetQuery, activeBeaconId);
+        return this.handleSpecific(rawText, parsed.targetQuery, activeBeaconId, options);
 
       case 'UNKNOWN':
       default:
@@ -70,6 +106,116 @@ export class VoiceQueryService {
           success: false,
         };
     }
+  }
+
+  /** Intent: REPEAT_LAST — Mengulang pengumuman/jawaban terakhir */
+  private handleRepeatLast(
+    rawText: string,
+    options: VoiceQueryContextOptions,
+  ): VoiceQueryResult {
+    const last = options.lastSpokenText?.trim();
+    if (!last) {
+      return {
+        intent: 'REPEAT_LAST',
+        transcript: rawText,
+        response: 'Belum ada informasi lokasi atau jawaban sebelumnya yang dapat diulang.',
+        success: false,
+      };
+    }
+
+    return {
+      intent: 'REPEAT_LAST',
+      transcript: rawText,
+      response: last,
+      success: true,
+    };
+  }
+
+  /** Intent: CURRENT_LOCATION — Posisi aktif pengguna saat ini */
+  private handleCurrentLocation(
+    rawText: string,
+    activeBeaconId: string | null,
+    options: VoiceQueryContextOptions,
+  ): VoiceQueryResult {
+    if (!activeBeaconId || !this.registry[activeBeaconId]) {
+      return {
+        intent: 'CURRENT_LOCATION',
+        transcript: rawText,
+        response:
+          'Posisi Anda saat ini belum terdeteksi oleh suar beacon sekitar. Silakan melangkah di koridor atau tunggu sinyal beacon.',
+        success: false,
+      };
+    }
+
+    const entry = this.registry[activeBeaconId];
+    let detail = entry.description;
+    if (detail.includes('{distance}')) {
+      detail = detail.replace('{distance}', options.activeDistanceText ?? 'dekat');
+    }
+
+    return {
+      intent: 'CURRENT_LOCATION',
+      transcript: rawText,
+      response: `Anda saat ini berada di sekitar ${entry.name}. ${detail}`,
+      success: true,
+    };
+  }
+
+  /** Intent: DANGER_CHECK — Memeriksa jarak & arah ke titik bahaya */
+  private handleDangerCheck(
+    rawText: string,
+    activeBeaconId: string | null,
+    options: VoiceQueryContextOptions,
+  ): VoiceQueryResult {
+    const dangerEntries = Object.entries(this.registry).filter(([, entry]) => entry.isDanger);
+    if (dangerEntries.length === 0) {
+      return {
+        intent: 'DANGER_CHECK',
+        transcript: rawText,
+        response: 'Tidak ada titik bahaya yang terdaftar di area ini.',
+        success: true,
+      };
+    }
+
+    if (!activeBeaconId || !this.registry[activeBeaconId]) {
+      const names = dangerEntries.map(([, entry]) => entry.name).join(', ');
+      return {
+        intent: 'DANGER_CHECK',
+        transcript: rawText,
+        response: `Terdapat ${dangerEntries.length} titik bahaya terdaftar: ${names}. Posisi Anda belum terdeteksi oleh beacon sehingga jarak belum dapat dihitung.`,
+        success: false,
+      };
+    }
+
+    const currentEntry = this.registry[activeBeaconId];
+    if (currentEntry.isDanger) {
+      return {
+        intent: 'DANGER_CHECK',
+        transcript: rawText,
+        response: `Peringatan, Anda saat ini berada tepat di area bahaya ${currentEntry.name}. Harap berhati-hati.`,
+        success: true,
+      };
+    }
+
+    const mapped = dangerEntries.map(([, entry]) => {
+      const distance = this.spatial.computeDistance(currentEntry.position, entry.position);
+      const directionText = this.formatDirection(
+        currentEntry.position,
+        entry.position,
+        options.userHeadingDegrees,
+      );
+      return { name: entry.name, distance, directionText };
+    });
+
+    mapped.sort((a, b) => a.distance - b.distance);
+    const nearestDanger = mapped[0];
+
+    return {
+      intent: 'DANGER_CHECK',
+      transcript: rawText,
+      response: `Titik bahaya terdekat adalah ${nearestDanger.name}, berjarak ${nearestDanger.distance} meter ${nearestDanger.directionText} dari posisi Anda di ${currentEntry.name}.`,
+      success: true,
+    };
   }
 
   /** Intent: LIST_ALL — Menyebutkan seluruh landmark terdaftar */
@@ -87,7 +233,11 @@ export class VoiceQueryService {
   }
 
   /** Intent: NEAREST_LANDMARKS — 2-3 landmark terdekat dari posisi beacon aktif */
-  private handleNearest(rawText: string, activeBeaconId: string | null): VoiceQueryResult {
+  private handleNearest(
+    rawText: string,
+    activeBeaconId: string | null,
+    options: VoiceQueryContextOptions,
+  ): VoiceQueryResult {
     if (!activeBeaconId || !this.registry[activeBeaconId]) {
       return {
         intent: 'NEAREST_LANDMARKS',
@@ -99,23 +249,24 @@ export class VoiceQueryService {
     }
 
     const origin = this.registry[activeBeaconId];
-    const results: { name: string; distance: number; bearing: string }[] = [];
+    const results: { name: string; distance: number; directionText: string }[] = [];
 
     for (const [id, landmark] of Object.entries(this.registry)) {
       if (id === activeBeaconId) continue;
-      const spatialResult = this.spatial.compute(origin.position, landmark.position);
-      results.push({
-        name: landmark.name,
-        distance: spatialResult.distance,
-        bearing: spatialResult.bearing,
-      });
+      const distance = this.spatial.computeDistance(origin.position, landmark.position);
+      const directionText = this.formatDirection(
+        origin.position,
+        landmark.position,
+        options.userHeadingDegrees,
+      );
+      results.push({ name: landmark.name, distance, directionText });
     }
 
     results.sort((a, b) => a.distance - b.distance);
     const nearest = results.slice(0, 3);
 
     const descriptions = nearest
-      .map((item) => `${item.name}, ${item.distance} meter ke arah ${item.bearing}`)
+      .map((item) => `${item.name}, ${item.distance} meter ${item.directionText}`)
       .join('. ');
 
     const response = `Dari posisi Anda di ${origin.name}, landmark terdekat adalah: ${descriptions}.`;
@@ -133,6 +284,7 @@ export class VoiceQueryService {
     rawText: string,
     targetQuery: string | null,
     activeBeaconId: string | null,
+    options: VoiceQueryContextOptions,
   ): VoiceQueryResult {
     if (!targetQuery) {
       return {
@@ -176,9 +328,14 @@ export class VoiceQueryService {
     }
 
     const origin = this.registry[activeBeaconId];
-    const spatialResult = this.spatial.compute(origin.position, matchedLandmark.position);
+    const distance = this.spatial.computeDistance(origin.position, matchedLandmark.position);
+    const directionText = this.formatDirection(
+      origin.position,
+      matchedLandmark.position,
+      options.userHeadingDegrees,
+    );
 
-    const response = `${matchedLandmark.name} berjarak ${spatialResult.distance} meter ke arah ${spatialResult.bearing} dari posisi Anda di ${origin.name}.`;
+    const response = `${matchedLandmark.name} berjarak ${distance} meter ${directionText} dari posisi Anda di ${origin.name}.`;
 
     return {
       intent: 'FIND_SPECIFIC',
