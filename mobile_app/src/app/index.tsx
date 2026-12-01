@@ -1,7 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useMemo, useState } from 'react';
-import { Platform, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import {
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '../components/Header';
 import { LandmarkTelemetry } from '../components/LandmarkTelemetry';
@@ -42,9 +50,9 @@ export default function App() {
   const [rateIndex, setRateIndex] = useState(0);
   const speechRate = SPEECH_RATES[rateIndex];
 
-  const engine = useProximityEngine(speechRate);
-  const compassHeading = useCompassHeading();
   const previewMode = useMemo(() => getWebPreviewMode(), []);
+  const engine = useProximityEngine(speechRate, previewMode !== null);
+  const compassHeading = useCompassHeading();
 
   const effectiveActiveBeaconId =
     previewMode === 'navigation'
@@ -112,6 +120,7 @@ export default function App() {
       : voiceAssistant.response;
 
   const dangerActive = isScanning && isDanger && !!activeLandmark;
+  const effectiveStopReason = previewMode ? 'initial' : engine.stopReason;
 
   return (
     <SafeAreaView
@@ -127,6 +136,7 @@ export default function App() {
         isScanning={isScanning}
         statusText={statusText}
         isDanger={dangerActive}
+        stopReason={effectiveStopReason}
         speechRate={speechRate}
         onCycleSpeechRate={handleCycleSpeechRate}
       />
@@ -138,10 +148,69 @@ export default function App() {
           contentContainerStyle={styles.stageContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* STATE 1: Idle — Belum Navigasi */}
-          {!isScanning && (
+          {/* STATE 1A: Kendala Izin / Bluetooth / GPS */}
+          {!isScanning && effectiveStopReason === 'error' && (
+            <View style={styles.centeredStage}>
+              <TouchableOpacity
+                style={[styles.statusCard, styles.statusCardError]}
+                onPress={() => engine.startNavigation()}
+                activeOpacity={0.86}
+                accessibilityRole="button"
+                accessibilityLabel={`Pemindaian belum aktif. ${statusText}. Ketuk dua kali untuk mencoba kembali.`}
+                accessibilityHint="Meminta izin atau memulai ulang pemindaian Bluetooth Low Energy."
+              >
+                <View style={styles.statusIconWrapError}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={30}
+                    color={Colors.danger}
+                    accessible={false}
+                    importantForAccessibility="no"
+                  />
+                </View>
+                <Text style={styles.statusOverlineError}>PERLU PERHATIAN</Text>
+                <Text style={styles.statusTitle}>Pemindaian Belum Aktif</Text>
+                <Text style={styles.statusDescription}>{statusText}</Text>
+                <Text style={styles.statusActionHint}>
+                  Ketuk kartu ini atau tombol Coba Lagi di kiri bawah setelah Bluetooth dan lokasi aktif.
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* STATE 1B: Navigasi Dijeda Pengguna */}
+          {!isScanning && effectiveStopReason === 'user_paused' && (
+            <View style={styles.centeredStage}>
+              <View
+                style={styles.statusCard}
+                accessible={true}
+                accessibilityLabel="Navigasi dijeda. Pemindaian Bluetooth sedang nonaktif. Ketuk tombol Lanjutkan di kiri bawah untuk memulai kembali."
+              >
+                <View style={styles.statusIconWrapPaused}>
+                  <Ionicons
+                    name="pause-circle-outline"
+                    size={30}
+                    color={Colors.primary}
+                    accessible={false}
+                    importantForAccessibility="no"
+                  />
+                </View>
+                <Text style={styles.statusOverlinePaused}>NAVIGASI DIJEDA</Text>
+                <Text style={styles.statusTitle}>Pemindaian Dihentikan Sementara</Text>
+                <Text style={styles.statusDescription}>
+                  Sensor Bluetooth tidak memindai suar landmark selama mode jeda aktif.
+                </Text>
+                <Text style={styles.statusActionHint}>
+                  Ketuk tombol Lanjutkan di kiri bawah kapan saja untuk memindai kembali.
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* STATE 1C: Standby / Web Preview Ready */}
+          {!isScanning && effectiveStopReason === 'initial' && (
             <View style={styles.idleContainer}>
-              <View style={styles.readinessBar}>
+              <View style={styles.readinessBar} accessible={true}>
                 <View style={styles.readinessLeft}>
                   <Ionicons
                     name="checkmark-circle"
@@ -168,8 +237,8 @@ export default function App() {
               <View style={styles.stepsCard}>
                 <GuideStep
                   number="01"
-                  title="Mulai Pemindaian"
-                  description="Ketuk tombol Mulai Navigasi di kiri bawah layar."
+                  title="Pemindaian Otomatis"
+                  description="Aplikasi langsung memindai suar BLE saat dibuka; ketuk kiri bawah untuk kendali manual."
                 />
                 <View style={styles.stepDivider} />
                 <GuideStep
@@ -224,7 +293,8 @@ export default function App() {
         <VoiceQuickPrompts onPromptPress={voiceAssistant.processTextInput} />
         <BottomActionDock
           isNavigating={isScanning}
-          onToggleNavigation={isScanning ? engine.stopNavigation : engine.startNavigation}
+          stopReason={effectiveStopReason}
+          onToggleNavigation={isScanning ? engine.stopNavigation : () => engine.startNavigation()}
           voiceStatus={voiceStatus}
           onStartVoice={voiceAssistant.startListening}
           onStopVoice={voiceAssistant.stopAssistant}
@@ -370,5 +440,68 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: Colors.divider,
     marginHorizontal: 16,
+  },
+
+  /* Paused & Error Cards */
+  statusCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 14,
+    paddingVertical: 26,
+    paddingHorizontal: 22,
+    borderWidth: 1.5,
+    borderColor: Colors.primaryBorder,
+    alignItems: 'center',
+  },
+  statusCardError: {
+    borderColor: Colors.dangerBorder,
+    backgroundColor: Colors.dangerSurface,
+  },
+  statusIconWrapPaused: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Colors.primarySurface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  statusIconWrapError: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.dangerBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  statusOverlinePaused: {
+    ...Typography.overline,
+    color: Colors.primaryDark,
+    marginBottom: 6,
+  },
+  statusOverlineError: {
+    ...Typography.overline,
+    color: Colors.dangerDark,
+    marginBottom: 6,
+  },
+  statusTitle: {
+    ...Typography.h2,
+    color: Colors.textPrimary,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  statusDescription: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  statusActionHint: {
+    ...Typography.caption,
+    color: Colors.primaryDark,
+    textAlign: 'center',
+    marginTop: 14,
+    fontWeight: '600',
   },
 });

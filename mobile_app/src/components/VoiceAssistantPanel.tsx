@@ -62,25 +62,25 @@ export function VoiceTranscriptCard({
     return null;
   }
 
+  const summaryLabel =
+    transcript && response
+      ? `Asisten Suara Offline. Pertanyaan Anda: ${transcript}. Jawaban asisten: ${response}`
+      : response
+        ? `Asisten Suara Offline. ${response}`
+        : `Asisten Suara Offline. ${STATUS_LABELS[status]}`;
+
   return (
-    <View
-      style={styles.card}
-      accessibilityLiveRegion="assertive"
-      accessibilityRole="text"
-      accessibilityLabel={
-        transcript && response
-          ? `Pertanyaan Anda: ${transcript}. Jawaban asisten: ${response}`
-          : response ?? STATUS_LABELS[status]
-      }
-    >
+    <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <View style={styles.headerLeft}>
+        <View
+          style={styles.headerLeft}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+        >
           <Ionicons
             name={status === 'listening' ? 'mic' : 'chatbubble-ellipses-outline'}
             size={15}
             color={status === 'listening' ? Colors.danger : Colors.primary}
-            accessible={false}
-            importantForAccessibility="no"
           />
           <Text style={styles.headerTitle}>ASISTEN SUARA OFFLINE</Text>
         </View>
@@ -97,25 +97,27 @@ export function VoiceTranscriptCard({
         )}
       </View>
 
-      {isBusy && !response && (
-        <Text style={[styles.liveStatus, status === 'listening' && styles.liveStatusListening]}>
-          {STATUS_LABELS[status]}
-        </Text>
-      )}
+      <View accessible={true} accessibilityLabel={summaryLabel}>
+        {isBusy && !response && (
+          <Text style={[styles.liveStatus, status === 'listening' && styles.liveStatusListening]}>
+            {STATUS_LABELS[status]}
+          </Text>
+        )}
 
-      {transcript && (
-        <View style={styles.queryBlock}>
-          <Text style={styles.fieldLabel}>Pertanyaan:</Text>
-          <Text style={styles.transcriptText}>{`"${transcript}"`}</Text>
-        </View>
-      )}
+        {transcript && (
+          <View style={styles.queryBlock}>
+            <Text style={styles.fieldLabel}>Pertanyaan:</Text>
+            <Text style={styles.transcriptText}>{`"${transcript}"`}</Text>
+          </View>
+        )}
 
-      {response && (
-        <View style={styles.answerBlock}>
-          <Text style={styles.fieldLabel}>Jawaban:</Text>
-          <Text style={styles.responseText}>{response}</Text>
-        </View>
-      )}
+        {response && (
+          <View style={styles.answerBlock}>
+            <Text style={styles.fieldLabel}>Jawaban:</Text>
+            <Text style={styles.responseText}>{response}</Text>
+          </View>
+        )}
+      </View>
     </View>
   );
 }

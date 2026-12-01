@@ -56,14 +56,17 @@ export function LandmarkTelemetry({
       disabled={!onReplay}
       activeOpacity={0.86}
       accessibilityRole={onReplay ? 'button' : isDanger ? 'alert' : 'text'}
-      accessibilityLiveRegion={isDanger ? 'assertive' : 'polite'}
       accessibilityLabel={accessibilitySummary}
       accessibilityHint={
         onReplay ? 'Ketuk dua kali untuk mendengarkan ulang deskripsi lokasi ini.' : undefined
       }
     >
       {/* Top Banner Status */}
-      <View style={[styles.topBand, isDanger && styles.topBandDanger]}>
+      <View
+        style={[styles.topBand, isDanger && styles.topBandDanger]}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
         <View style={styles.bandLeft}>
           <Ionicons
             name={isDanger ? 'alert-circle' : 'navigate-circle-outline'}
@@ -115,7 +118,11 @@ export function LandmarkTelemetry({
         </View>
 
         {/* Proximity Range Bar */}
-        <View style={styles.meterSection} accessible={false} importantForAccessibility="no">
+        <View
+          style={styles.meterSection}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+        >
           <View style={[styles.meterTrack, isDanger && styles.meterTrackDanger]}>
             <View
               style={[

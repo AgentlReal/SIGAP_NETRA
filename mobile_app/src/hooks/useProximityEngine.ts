@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Vibration } from 'react-native';
+import { AccessibilityInfo, AppState, AppStateStatus, Platform, Vibration } from 'react-native';
 import landmarksData from '../data/landmarks.json';
 import { BeaconArbiter, BeaconCandidate } from '../services/BeaconArbiter';
 import { BleScanErrorReason, bleScanner } from '../services/BleScanner';
@@ -11,6 +11,8 @@ import { AdaptiveEmaFilter } from '../utils/EmaFilter';
 import { HampelFilter } from '../utils/HampelFilter';
 import { PathLossEstimator } from '../utils/PathLossEstimator';
 import { MotionIntent, TrajectoryEstimator } from '../utils/TrajectoryEstimator';
+
+export type NavigationStopReason = 'initial' | 'user_paused' | 'error';
 
 interface LandmarkInfo {
   name: string;
@@ -37,9 +39,12 @@ interface BeaconSnapshot {
   timestamp: number;
 }
 
-export function useProximityEngine(speechRate: number = 1.0) {
+export function useProximityEngine(speechRate: number = 1.0, disableAutoStart: boolean = false) {
   const [isScanning, setIsScanning] = useState(false);
-  const [statusText, setStatusText] = useState('Siap Memindai');
+  const [stopReason, setStopReason] = useState<NavigationStopReason>('initial');
+  const [statusText, setStatusText] = useState(() =>
+    Platform.OS === 'web' || disableAutoStart ? 'Siap Memindai' : 'Menyiapkan Pemindaian...',
+  );
   const [activeBeaconId, setActiveBeaconId] = useState<string | null>(null);
   const [activeLandmark, setActiveLandmark] = useState<string | null>(null);
   const [activeDistance, setActiveDistance] = useState<string | null>(null);
@@ -72,7 +77,14 @@ export function useProximityEngine(speechRate: number = 1.0) {
   const lastPacketSeenRef = useRef<number>(0);
   const arbiterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Ref state terkini untuk akses aman dari callback replay
+  // Guard untuk auto-start & AppState resume
+  const isStartingRef = useRef<boolean>(false);
+  const isScanningRef = useRef<boolean>(false);
+  const stopReasonRef = useRef<NavigationStopReason>('initial');
+  const lastErrorReasonRef = useRef<BleScanErrorReason | null>(null);
+  const hasAutoStartedRef = useRef<boolean>(false);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+
   const activeBeaconRef = useRef<{
     isScanning: boolean;
     beaconId: string | null;
@@ -80,12 +92,17 @@ export function useProximityEngine(speechRate: number = 1.0) {
   }>({ isScanning: false, beaconId: null, distanceText: null });
 
   useEffect(() => {
+    isScanningRef.current = isScanning;
     activeBeaconRef.current = {
       isScanning,
       beaconId: activeBeaconId,
       distanceText: activeDistance,
     };
   }, [isScanning, activeBeaconId, activeDistance]);
+
+  useEffect(() => {
+    stopReasonRef.current = stopReason;
+  }, [stopReason]);
 
   const clearActiveLandmark = useCallback(() => {
     setActiveBeaconId(null);
@@ -107,21 +124,24 @@ export function useProximityEngine(speechRate: number = 1.0) {
   }, []);
 
   const stopInternal = useCallback(
-    (announceStop: boolean) => {
+    (announceStop: boolean, reason: NavigationStopReason) => {
       bleScanner.stopScanning();
       if (arbiterTimerRef.current) {
         clearInterval(arbiterTimerRef.current);
         arbiterTimerRef.current = null;
       }
 
+      isScanningRef.current = false;
+      stopReasonRef.current = reason;
       setIsScanning(false);
-      setStatusText('Navigasi Dihentikan');
+      setStopReason(reason);
+      setStatusText(reason === 'user_paused' ? 'Navigasi Dijeda' : 'Navigasi Dihentikan');
       clearActiveLandmark();
       resetAllSignalProcessors();
 
       if (announceStop) {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        speechCoordinator.speak('Navigasi dihentikan.', {
+        speechCoordinator.speak('Navigasi dijeda.', {
           priority: 'NAVIGATION',
           language: 'id-ID',
           skipHistory: true,
@@ -134,13 +154,7 @@ export function useProximityEngine(speechRate: number = 1.0) {
   );
 
   const stopNavigation = useCallback(() => {
-    stopInternal(true);
-  }, [stopInternal]);
-
-  useEffect(() => {
-    return () => {
-      stopInternal(false);
-    };
+    stopInternal(true, 'user_paused');
   }, [stopInternal]);
 
   /**
@@ -210,7 +224,6 @@ export function useProximityEngine(speechRate: number = 1.0) {
       return;
     }
 
-    // Suar non-bahaya: getaran konfirmasi halus satu kali saat pertama masuk radar
     if (!approachingHapticRef.current[id]) {
       approachingHapticRef.current[id] = true;
       Haptics.selectionAsync();
@@ -225,14 +238,15 @@ export function useProximityEngine(speechRate: number = 1.0) {
     const current = activeBeaconRef.current;
 
     if (!current.isScanning) {
-      speechCoordinator.speak(
-        'Navigasi belum aktif. Ketuk tombol Mulai Navigasi di kiri bawah layar.',
-        {
-          priority: 'ASSISTANT',
-          language: 'id-ID',
-          skipHistory: true,
-        },
-      );
+      const pausedMsg =
+        stopReasonRef.current === 'user_paused'
+          ? 'Navigasi sedang dijeda. Ketuk tombol Lanjutkan di kiri bawah untuk memindai kembali.'
+          : 'Pemindaian belum aktif. Ketuk tombol Coba Lagi di kiri bawah layar.';
+      speechCoordinator.speak(pausedMsg, {
+        priority: 'ASSISTANT',
+        language: 'id-ID',
+        skipHistory: true,
+      });
       return;
     }
 
@@ -341,18 +355,32 @@ export function useProximityEngine(speechRate: number = 1.0) {
     }
   }, [clearActiveLandmark, triggerApproachingFeedback, triggerFeedback]);
 
-  const handleScanError = useCallback(
-    (_reason: BleScanErrorReason, message: string) => {
+  const reportErrorState = useCallback(
+    async (reason: BleScanErrorReason, message: string, useScreenReaderQueue = false) => {
       if (arbiterTimerRef.current) {
         clearInterval(arbiterTimerRef.current);
         arbiterTimerRef.current = null;
       }
+
+      isScanningRef.current = false;
+      stopReasonRef.current = 'error';
+      lastErrorReasonRef.current = reason;
       setIsScanning(false);
+      setStopReason('error');
       setStatusText(message);
       clearActiveLandmark();
       resetAllSignalProcessors();
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+
+      if (useScreenReaderQueue) {
+        const srEnabled = await AccessibilityInfo.isScreenReaderEnabled().catch(() => false);
+        if (srEnabled) {
+          AccessibilityInfo.announceForAccessibility(message);
+          return;
+        }
+      }
+
       speechCoordinator.speak(message, {
         priority: 'DANGER',
         language: 'id-ID',
@@ -362,102 +390,191 @@ export function useProximityEngine(speechRate: number = 1.0) {
     [clearActiveLandmark, resetAllSignalProcessors],
   );
 
-  const startNavigation = useCallback(async () => {
-    setStatusText('Meminta Izin Bluetooth & Lokasi...');
-    const permResult = await bleScanner.requestPermissionsDetailed();
-    if (!permResult.granted) {
-      const message = permResult.message ?? 'Izin Ditolak. Tidak dapat memulai navigasi.';
-      setIsScanning(false);
-      setStatusText(message);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      speechCoordinator.speak(message, {
-        priority: 'DANGER',
-        language: 'id-ID',
-        skipHistory: true,
-      });
-      return;
-    }
+  const handleScanError = useCallback(
+    (reason: BleScanErrorReason, message: string) => {
+      reportErrorState(reason, message, false);
+    },
+    [reportErrorState],
+  );
 
-    resetAllSignalProcessors();
+  const startNavigation = useCallback(
+    async (options?: { isAutoStart?: boolean }) => {
+      const isAutoStart = Boolean(options && 'isAutoStart' in options && options.isAutoStart);
+      if (isStartingRef.current || isScanningRef.current) {
+        return;
+      }
 
-    const started = await bleScanner.startScanning(
-      (device) => {
-        if (!device.manufacturerData) return;
-
-        const parsed = parseAltBeaconManufacturerData(device.manufacturerData);
-        if (!parsed) return;
-
-        if (!landmarks[parsed.beaconId]) return;
-
-        const rawRssi = device.rssi;
-        if (rawRssi === null) return;
-
-        const now = Date.now();
-        lastPacketSeenRef.current = now;
-
-        const { beaconId, txPower } = parsed;
-
-        if (!hampelFiltersRef.current[beaconId]) {
-          hampelFiltersRef.current[beaconId] = new HampelFilter(7, 3.0);
+      isStartingRef.current = true;
+      try {
+        setStatusText('Meminta Izin Bluetooth & Lokasi...');
+        const permResult = await bleScanner.requestPermissionsDetailed();
+        if (!permResult.granted) {
+          const message = permResult.message ?? 'Izin Ditolak. Tidak dapat memulai navigasi.';
+          await reportErrorState(
+            permResult.reason ?? 'PERMISSION_DENIED',
+            message,
+            isAutoStart,
+          );
+          return;
         }
-        if (!emaFiltersRef.current[beaconId]) {
-          emaFiltersRef.current[beaconId] = new AdaptiveEmaFilter(0.25, 8.0);
+
+        resetAllSignalProcessors();
+
+        const started = await bleScanner.startScanning(
+          (device) => {
+            if (!device.manufacturerData) return;
+
+            const parsed = parseAltBeaconManufacturerData(device.manufacturerData);
+            if (!parsed) return;
+
+            if (!landmarks[parsed.beaconId]) return;
+
+            const rawRssi = device.rssi;
+            if (rawRssi === null) return;
+
+            const now = Date.now();
+            lastPacketSeenRef.current = now;
+
+            const { beaconId, txPower } = parsed;
+
+            if (!hampelFiltersRef.current[beaconId]) {
+              hampelFiltersRef.current[beaconId] = new HampelFilter(7, 3.0);
+            }
+            if (!emaFiltersRef.current[beaconId]) {
+              emaFiltersRef.current[beaconId] = new AdaptiveEmaFilter(0.25, 8.0);
+            }
+            if (!trajectoryEstimatorsRef.current[beaconId]) {
+              trajectoryEstimatorsRef.current[beaconId] = new TrajectoryEstimator(8, 0.8);
+            }
+            if (!proximityFsmsRef.current[beaconId]) {
+              proximityFsmsRef.current[beaconId] = new ProximityFsm({
+                nearEnterThreshold: -72,
+                nearExitThreshold: -78,
+                approachThreshold: -86,
+              });
+            }
+
+            const cleanRssi = hampelFiltersRef.current[beaconId].filter(rawRssi);
+            const smoothedRssi = emaFiltersRef.current[beaconId].filter(cleanRssi);
+            const estimatedDistance = pathLossEstimatorRef.current.estimateDistance(
+              smoothedRssi,
+              txPower,
+            );
+            const trajectory = trajectoryEstimatorsRef.current[beaconId].addSample(smoothedRssi, now);
+            const fsmResult = proximityFsmsRef.current[beaconId].update(smoothedRssi);
+
+            if (fsmResult.currentState === 'OUT_OF_RANGE') {
+              delete approachingHapticRef.current[beaconId];
+            }
+
+            latestSamplesRef.current[beaconId] = {
+              rssi: smoothedRssi,
+              distance: estimatedDistance,
+              state: fsmResult.currentState,
+              intent: trajectory.intent,
+              timestamp: now,
+            };
+          },
+          (reason, msg) => {
+            reportErrorState(reason, msg, isAutoStart && !isScanningRef.current);
+          },
+        );
+
+        if (!started) {
+          return;
         }
-        if (!trajectoryEstimatorsRef.current[beaconId]) {
-          trajectoryEstimatorsRef.current[beaconId] = new TrajectoryEstimator(8, 0.8);
-        }
-        if (!proximityFsmsRef.current[beaconId]) {
-          proximityFsmsRef.current[beaconId] = new ProximityFsm({
-            nearEnterThreshold: -72,
-            nearExitThreshold: -78,
-            approachThreshold: -86,
+
+        lastErrorReasonRef.current = null;
+        isScanningRef.current = true;
+        stopReasonRef.current = 'initial';
+        setStopReason('initial');
+        setStatusText('Memindai Lingkungan...');
+        setIsScanning(true);
+
+        if (arbiterTimerRef.current) clearInterval(arbiterTimerRef.current);
+        arbiterTimerRef.current = setInterval(evaluateActiveCandidates, EVALUATION_INTERVAL_MS);
+
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+        if (isAutoStart) {
+          const srEnabled = await AccessibilityInfo.isScreenReaderEnabled().catch(() => false);
+          if (srEnabled) {
+            // Antrekan lewat TalkBack/VoiceOver agar tidak bertabrakan saat peluncuran aplikasi
+            AccessibilityInfo.announceForAccessibility(
+              'SIGAP-NETRA aktif. Langsung memindai lingkungan sekitar.',
+            );
+          } else {
+            speechCoordinator.speak('Navigasi aktif. Memindai lingkungan.', {
+              priority: 'NAVIGATION',
+              language: 'id-ID',
+              skipHistory: true,
+            });
+          }
+        } else {
+          speechCoordinator.speak('Navigasi aktif. Memindai lingkungan.', {
+            priority: 'NAVIGATION',
+            language: 'id-ID',
+            skipHistory: true,
           });
         }
+      } finally {
+        isStartingRef.current = false;
+      }
+    },
+    [evaluateActiveCandidates, reportErrorState, resetAllSignalProcessors],
+  );
 
-        const cleanRssi = hampelFiltersRef.current[beaconId].filter(rawRssi);
-        const smoothedRssi = emaFiltersRef.current[beaconId].filter(cleanRssi);
-        const estimatedDistance = pathLossEstimatorRef.current.estimateDistance(
-          smoothedRssi,
-          txPower,
-        );
-        const trajectory = trajectoryEstimatorsRef.current[beaconId].addSample(smoothedRssi, now);
-        const fsmResult = proximityFsmsRef.current[beaconId].update(smoothedRssi);
-
-        if (fsmResult.currentState === 'OUT_OF_RANGE') {
-          delete approachingHapticRef.current[beaconId];
-        }
-
-        latestSamplesRef.current[beaconId] = {
-          rssi: smoothedRssi,
-          distance: estimatedDistance,
-          state: fsmResult.currentState,
-          intent: trajectory.intent,
-          timestamp: now,
-        };
-      },
-      handleScanError,
-    );
-
-    if (!started) {
+  // Auto-Start scan saat aplikasi dibuka pada perangkat mobile native
+  useEffect(() => {
+    if (Platform.OS === 'web' || disableAutoStart) {
       return;
     }
 
-    setStatusText('Memindai Lingkungan...');
-    setIsScanning(true);
+    if (!hasAutoStartedRef.current) {
+      hasAutoStartedRef.current = true;
+      startNavigation({ isAutoStart: true });
+    }
+  }, [disableAutoStart, startNavigation]);
 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    speechCoordinator.speak('Navigasi aktif. Memindai lingkungan.', {
-      priority: 'NAVIGATION',
-      language: 'id-ID',
-      skipHistory: true,
+  // Coba ulang otomatis saat kembali dari Pengaturan HP jika sebelumnya gagal karena BT/GPS mati
+  useEffect(() => {
+    if (Platform.OS === 'web' || disableAutoStart) {
+      return;
+    }
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+
+      if (prevState !== 'active' && nextState === 'active') {
+        const shouldAutoRetry =
+          !isScanningRef.current &&
+          !isStartingRef.current &&
+          stopReasonRef.current === 'error' &&
+          (lastErrorReasonRef.current === 'BLUETOOTH_OFF' ||
+            lastErrorReasonRef.current === 'LOCATION_SERVICES_OFF');
+
+        if (shouldAutoRetry) {
+          startNavigation({ isAutoStart: true });
+        }
+      }
     });
 
-    if (arbiterTimerRef.current) clearInterval(arbiterTimerRef.current);
-    arbiterTimerRef.current = setInterval(evaluateActiveCandidates, EVALUATION_INTERVAL_MS);
-  }, [evaluateActiveCandidates, handleScanError, resetAllSignalProcessors]);
+    return () => {
+      sub.remove();
+    };
+  }, [disableAutoStart, startNavigation]);
+
+  // Cleanup saat unmount
+  useEffect(() => {
+    return () => {
+      stopInternal(false, 'initial');
+    };
+  }, [stopInternal]);
 
   return {
     isScanning,
+    stopReason,
     statusText,
     activeBeaconId,
     activeLandmark,
@@ -468,5 +585,6 @@ export function useProximityEngine(speechRate: number = 1.0) {
     startNavigation,
     stopNavigation,
     replayActiveLandmark,
+    handleScanError,
   };
 }

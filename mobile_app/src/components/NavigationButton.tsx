@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { NavigationStopReason } from '../hooks/useProximityEngine';
 import { VoiceAssistantStatus } from '../hooks/useVoiceAssistant';
 import { Colors, Typography } from '../theme';
 
 interface BottomActionDockProps {
   isNavigating: boolean;
+  stopReason?: NavigationStopReason;
   onToggleNavigation: () => void;
   voiceStatus: VoiceAssistantStatus;
   onStartVoice: () => void;
@@ -47,6 +49,38 @@ const VOICE_BTN_META: Record<
   },
 };
 
+type NavMeta = {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  a11yLabel: string;
+  a11yHint: string;
+  isStopVariant: boolean;
+};
+
+const STOP_REASON_META: Record<NavigationStopReason, NavMeta> = {
+  initial: {
+    icon: 'navigate-outline',
+    label: 'MULAI NAVIGASI',
+    a11yLabel: 'Mulai pemindaian navigasi',
+    a11yHint: 'Memulai pemindaian Bluetooth Low Energy untuk mendeteksi landmark sekitar.',
+    isStopVariant: false,
+  },
+  user_paused: {
+    icon: 'play-circle-outline',
+    label: 'LANJUTKAN',
+    a11yLabel: 'Lanjutkan navigasi',
+    a11yHint: 'Melanjutkan pemindaian Bluetooth Low Energy untuk mendeteksi landmark sekitar.',
+    isStopVariant: false,
+  },
+  error: {
+    icon: 'refresh-outline',
+    label: 'COBA LAGI',
+    a11yLabel: 'Coba lagi pemindaian navigasi',
+    a11yHint: 'Meminta izin atau memulai ulang pemindaian Bluetooth Low Energy.',
+    isStopVariant: false,
+  },
+};
+
 /**
  * Fixed Bottom Action Dock (Muscle-Memory Anchor)
  *
@@ -56,11 +90,22 @@ const VOICE_BTN_META: Record<
  */
 export function BottomActionDock({
   isNavigating,
+  stopReason = 'initial',
   onToggleNavigation,
   voiceStatus,
   onStartVoice,
   onStopVoice,
 }: BottomActionDockProps) {
+  const navMeta: NavMeta = isNavigating
+    ? {
+        icon: 'stop-circle-outline',
+        label: 'HENTIKAN',
+        a11yLabel: 'Hentikan navigasi',
+        a11yHint: 'Menjeda pemindaian Bluetooth dan mematikan panduan suara.',
+        isStopVariant: true,
+      }
+    : STOP_REASON_META[stopReason];
+
   const voiceMeta = VOICE_BTN_META[voiceStatus];
   const isVoiceIdle = voiceStatus === 'idle';
   const isVoiceBusy = !isVoiceIdle;
@@ -78,28 +123,22 @@ export function BottomActionDock({
       <TouchableOpacity
         style={[
           styles.navButton,
-          isNavigating ? styles.navButtonStop : styles.navButtonStart,
+          navMeta.isStopVariant ? styles.navButtonStop : styles.navButtonStart,
         ]}
         onPress={onToggleNavigation}
         activeOpacity={0.82}
         accessibilityRole="button"
-        accessibilityLabel={isNavigating ? 'Hentikan Navigasi' : 'Mulai Navigasi Kampus'}
-        accessibilityHint={
-          isNavigating
-            ? 'Menghentikan pemindaian Bluetooth dan suara navigasi.'
-            : 'Memulai pemindaian Bluetooth Low Energy untuk mendeteksi landmark sekitar.'
-        }
+        accessibilityLabel={navMeta.a11yLabel}
+        accessibilityHint={navMeta.a11yHint}
       >
         <Ionicons
-          name={isNavigating ? 'stop-circle-outline' : 'navigate-outline'}
+          name={navMeta.icon}
           size={20}
           color={Colors.textOnPrimary}
           accessible={false}
           importantForAccessibility="no"
         />
-        <Text style={styles.navButtonText}>
-          {isNavigating ? 'HENTIKAN' : 'MULAI NAVIGASI'}
-        </Text>
+        <Text style={styles.navButtonText}>{navMeta.label}</Text>
       </TouchableOpacity>
 
       <TouchableOpacity

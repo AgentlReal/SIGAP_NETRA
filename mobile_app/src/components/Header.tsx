@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { NavigationStopReason } from '../hooks/useProximityEngine';
 import { Colors, Typography } from '../theme';
 
 interface HeaderProps {
   isScanning: boolean;
   statusText: string;
   isDanger?: boolean;
+  stopReason?: NavigationStopReason;
   speechRate?: number;
   onCycleSpeechRate?: () => void;
 }
@@ -19,26 +21,39 @@ export function Header({
   isScanning,
   statusText,
   isDanger = false,
+  stopReason = 'initial',
   speechRate = 1.0,
   onCycleSpeechRate,
 }: HeaderProps) {
-  const badgeLabel = isDanger ? 'BAHAYA' : isScanning ? 'MEMINDAI' : 'SIAP';
+  const badgeLabel = isDanger
+    ? 'BAHAYA'
+    : isScanning
+      ? 'MEMINDAI'
+      : stopReason === 'user_paused'
+        ? 'DIJEDA'
+        : stopReason === 'error'
+          ? 'TERHENTI'
+          : 'SIAP';
+
   const badgeIcon: React.ComponentProps<typeof Ionicons>['name'] = isDanger
     ? 'warning'
     : isScanning
       ? 'radio'
-      : 'bluetooth';
+      : stopReason === 'user_paused'
+        ? 'pause-circle'
+        : stopReason === 'error'
+          ? 'alert-circle'
+          : 'bluetooth';
 
   const rateText = `${speechRate % 1 === 0 ? speechRate.toFixed(1) : Number(speechRate.toFixed(2))}x`;
 
   return (
-    <View
-      style={[styles.container, isDanger && styles.containerDanger]}
-      accessibilityRole="header"
-    >
+    <View style={[styles.container, isDanger && styles.containerDanger]}>
       <View style={styles.topRow}>
         <View style={styles.brandBlock}>
-          <Text style={styles.title}>SIGAP-NETRA</Text>
+          <Text style={styles.title} accessibilityRole="header">
+            SIGAP-NETRA
+          </Text>
           <Text style={styles.subtitle}>NAVIGASI BLE · OFFLINE</Text>
         </View>
 
@@ -68,6 +83,8 @@ export function Header({
               isScanning && !isDanger && styles.badgeActive,
               isDanger && styles.badgeDanger,
             ]}
+            accessible={true}
+            accessibilityLabel={`Status pemindaian: ${badgeLabel}`}
           >
             <Ionicons
               name={badgeIcon}
@@ -77,7 +94,13 @@ export function Header({
               accessible={false}
               importantForAccessibility="no"
             />
-            <Text style={styles.badgeText}>{badgeLabel}</Text>
+            <Text
+              style={styles.badgeText}
+              accessible={false}
+              importantForAccessibility="no"
+            >
+              {badgeLabel}
+            </Text>
           </View>
         </View>
       </View>
@@ -89,12 +112,10 @@ export function Header({
             isScanning ? styles.dotActive : styles.dotInactive,
             isDanger && styles.dotDanger,
           ]}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
         />
-        <Text
-          style={styles.statusText}
-          numberOfLines={2}
-          accessibilityLiveRegion="polite"
-        >
+        <Text style={styles.statusText} numberOfLines={2}>
           {isDanger ? 'Peringatan bahaya aktif di sekitar Anda' : statusText}
         </Text>
       </View>

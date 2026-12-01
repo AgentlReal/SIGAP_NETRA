@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -17,18 +18,51 @@ interface ScanningStageProps {
 
 /**
  * Tampilan State Pemindaian Aktif dengan animasi radar pulsa halus.
- * Dapat diketuk untuk mendengarkan konfirmasi status pemindaian secara audio.
+ * Menghormati preferensi Reduce Motion sistem dan dapat diketuk untuk cek status suara.
  */
 export function ScanningStage({ landmarkCount = 5, onReplay }: ScanningStageProps) {
   const pulse = useSharedValue(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
 
   useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) {
+          setReduceMotion(enabled);
+        }
+      })
+      .catch(() => {});
+
+    const subscription = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      (enabled) => {
+        setReduceMotion(enabled);
+      },
+    );
+
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(pulse);
+      pulse.value = 0;
+      return;
+    }
+
     pulse.value = withRepeat(
       withTiming(1, { duration: 1800, easing: Easing.out(Easing.ease) }),
       -1,
       false,
     );
-  }, [pulse]);
+    return () => {
+      cancelAnimation(pulse);
+    };
+  }, [pulse, reduceMotion]);
 
   const outerRingStyle = useAnimatedStyle(() => ({
     transform: [{ scale: 0.75 + pulse.value * 0.55 }],
@@ -42,14 +76,17 @@ export function ScanningStage({ landmarkCount = 5, onReplay }: ScanningStageProp
       disabled={!onReplay}
       activeOpacity={0.88}
       accessibilityRole={onReplay ? 'button' : 'text'}
-      accessibilityLabel="Memindai lingkungan sekitar. Belum ada suar landmark terdeteksi."
+      accessibilityLabel={`Memindai lingkungan sekitar untuk ${landmarkCount} titik landmark. Belum ada suar terdeteksi.`}
       accessibilityHint={
         onReplay ? 'Ketuk dua kali untuk mendengarkan status pemindaian saat ini.' : undefined
       }
-      accessibilityLiveRegion="polite"
     >
-      <View style={styles.radarContainer} accessible={false} importantForAccessibility="no">
-        <Animated.View style={[styles.pulseRing, outerRingStyle]} />
+      <View
+        style={styles.radarContainer}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {!reduceMotion && <Animated.View style={[styles.pulseRing, outerRingStyle]} />}
         <View style={styles.staticRing} />
         <View style={styles.coreCircle}>
           <Ionicons name="radio-outline" size={30} color={Colors.primary} />
@@ -62,7 +99,11 @@ export function ScanningStage({ landmarkCount = 5, onReplay }: ScanningStageProp
         Berjalan menyusuri koridor. Panduan suara berbunyi otomatis saat mendekati titik lokasi.
       </Text>
 
-      <View style={styles.metaBar}>
+      <View
+        style={styles.metaBar}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
         <View style={styles.metaItem}>
           <Ionicons
             name="hardware-chip-outline"
