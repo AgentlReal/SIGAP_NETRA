@@ -1,5 +1,6 @@
 import React from 'react';
-import { StyleSheet, Text, View, SafeAreaView, StatusBar, ScrollView } from 'react-native';
+import { StyleSheet, Text, View, StatusBar, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useProximityEngine } from '../hooks/useProximityEngine';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { Colors, Typography } from '../theme';
@@ -220,6 +221,7 @@ const guideStepStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    width: '100%',
     backgroundColor: Colors.primary, // Agar area di belakang status bar tetap hijau
   },
   safeAreaDanger: {

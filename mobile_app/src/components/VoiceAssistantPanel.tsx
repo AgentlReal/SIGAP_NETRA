@@ -81,7 +81,7 @@ export function VoiceAssistantPanel({
           {transcript && (
             <View style={styles.transcriptBlock}>
               <Text style={styles.sectionLabel}>Anda bertanya:</Text>
-              <Text style={styles.transcriptText}>"{transcript}"</Text>
+              <Text style={styles.transcriptText}>{`"${transcript}"`}</Text>
             </View>
           )}
           {response && (

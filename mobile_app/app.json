@@ -57,7 +57,6 @@
         {
           "isBackgroundEnabled": true,
           "modes": [
-            "peripheral",
             "central"
           ],
           "bluetoothAlwaysPermission": "Allow SIGAP-NETRA to connect to beacons for indoor navigation."

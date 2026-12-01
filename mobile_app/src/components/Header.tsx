@@ -38,7 +38,7 @@ export function Header({ isScanning, statusText, isDanger = false }: HeaderProps
 const styles = StyleSheet.create({
   container: {
     backgroundColor: Colors.primary,
-    paddingTop: 50,
+    paddingTop: 20,
     paddingBottom: 20,
     paddingHorizontal: 24,
     borderBottomLeftRadius: 24,

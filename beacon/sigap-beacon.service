@@ -11,8 +11,8 @@ ExecStartPre=/bin/sleep 5
 ExecStart=/usr/bin/python3 /opt/sigap-netra/beacon/beacon_broadcaster.py
 Restart=always
 RestartSec=10
-StandardOutput=syslog
-StandardError=syslog
+StandardOutput=journal
+StandardError=journal
 SyslogIdentifier=sigap-beacon
 
 [Install]

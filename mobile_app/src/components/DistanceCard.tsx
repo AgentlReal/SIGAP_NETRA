@@ -17,9 +17,7 @@ interface DistanceCardProps {
  */
 export function DistanceCard({ distanceText, distanceNumeric, isDanger = false }: DistanceCardProps) {
   const formattedDistance = distanceNumeric != null
-    ? distanceNumeric < 1
-      ? distanceNumeric.toFixed(1)
-      : distanceNumeric.toFixed(1)
+    ? distanceNumeric.toFixed(1)
     : '--';
 
   return (
@@ -43,7 +41,7 @@ export function DistanceCard({ distanceText, distanceNumeric, isDanger = false }
       </View>
 
       <Text style={[styles.subtitle, isDanger && styles.subtitleDanger]}>
-        Estimasi Sensor BLE & IMU
+        Estimasi Propagasi Sinyal BLE
       </Text>
     </View>
   );

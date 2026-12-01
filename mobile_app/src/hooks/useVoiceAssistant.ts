@@ -4,18 +4,18 @@
  * Mengelola siklus interaksi asisten suara interaktif 100% on-device:
  * 1. expo-speech-recognition (STT offline id-ID)
  * 2. VoiceQueryService (NLP rule-based + komputasi spasial lokal 2D)
- * 3. expo-speech (TTS output bahasa Indonesia)
+ * 3. SpeechCoordinator / expo-speech (TTS output bahasa Indonesia)
  * 4. expo-haptics (feedback getaran multimodal)
  */
 
 import * as Haptics from 'expo-haptics';
-import * as Speech from 'expo-speech';
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
 } from 'expo-speech-recognition';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { speechCoordinator } from '../services/SpeechCoordinator';
 import { VoiceQueryResult, VoiceQueryService } from '../services/VoiceQueryService';
 
 export type VoiceAssistantStatus = 'idle' | 'listening' | 'processing' | 'speaking';
@@ -40,21 +40,28 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
 
   const queryServiceRef = useRef(new VoiceQueryService());
   const activeBeaconIdRef = useRef<string | null>(activeBeaconId);
-  activeBeaconIdRef.current = activeBeaconId;
+
+  useEffect(() => {
+    activeBeaconIdRef.current = activeBeaconId;
+  }, [activeBeaconId]);
 
   /**
-   * Membacakan kalimat via TTS dengan pengawasan status speaking -> idle.
+   * Membacakan kalimat via SpeechCoordinator dengan pengawasan status speaking -> idle.
    */
   const speakResponse = useCallback((message: string) => {
-    setStatus('speaking');
-    Speech.stop();
-    Speech.speak(message, {
+    const spoke = speechCoordinator.speak(message, {
+      priority: 'ASSISTANT',
       language: SPEECH_LANG,
       rate: 0.9,
+      onStart: () => setStatus('speaking'),
       onDone: () => setStatus('idle'),
       onStopped: () => setStatus('idle'),
       onError: () => setStatus('idle'),
     });
+
+    if (!spoke) {
+      setStatus('idle');
+    }
   }, []);
 
   /**
@@ -85,10 +92,12 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
 
   // --- Event listener STT ---
   useSpeechRecognitionEvent('start', () => {
+    speechCoordinator.setMicListening(true);
     setStatus('listening');
   });
 
   useSpeechRecognitionEvent('end', () => {
+    speechCoordinator.setMicListening(false);
     setStatus((prev) => (prev === 'listening' ? 'idle' : prev));
   });
 
@@ -97,10 +106,12 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
     const text = event.results?.[0]?.transcript?.trim();
     if (!text) return;
 
+    speechCoordinator.setMicListening(false);
     executeQuery(text);
   });
 
   useSpeechRecognitionEvent('nomatch', () => {
+    speechCoordinator.setMicListening(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     const msg = 'Maaf, suara tidak dapat dikenali. Silakan coba lagi.';
     setResponse(msg);
@@ -108,6 +119,7 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
   });
 
   useSpeechRecognitionEvent('error', (event) => {
+    speechCoordinator.setMicListening(false);
     if (event.error === 'aborted') {
       setStatus('idle');
       return;
@@ -129,12 +141,13 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
 
   useEffect(() => {
     return () => {
+      speechCoordinator.setMicListening(false);
       try {
         ExpoSpeechRecognitionModule.abort();
       } catch {
         // Abaikan jika recognizer tidak aktif
       }
-      Speech.stop();
+      speechCoordinator.stop();
     };
   }, []);
 
@@ -142,50 +155,73 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
    * Memulai perekaman suara offline melalui mikrofon perangkat.
    */
   const startListening = useCallback(async () => {
-    // Hentikan TTS lebih dulu untuk mencegah feedback loop audio ke mikrofon
-    Speech.stop();
+    // Hentikan TTS non-bahaya lebih dulu untuk mencegah feedback loop audio ke mikrofon
+    if (speechCoordinator.getCurrentPriority() !== 'DANGER') {
+      speechCoordinator.stop();
+    }
 
-    const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-    if (!permission.granted) {
+    try {
+      if (
+        typeof ExpoSpeechRecognitionModule.isRecognitionAvailable === 'function' &&
+        !ExpoSpeechRecognitionModule.isRecognitionAvailable()
+      ) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        const msg =
+          'Pengenalan suara tidak tersedia di perangkat ini. Gunakan tombol pertanyaan cepat di layar.';
+        setResponse(msg);
+        speakResponse(msg);
+        return;
+      }
+
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        const msg = 'Izin mikrofon ditolak. Tidak dapat menggunakan asisten suara.';
+        setResponse(msg);
+        speakResponse(msg);
+        return;
+      }
+
+      // Pastikan model offline Android tersedia bila didukung (Android 13+)
+      if (Platform.OS === 'android') {
+        try {
+          const supported = await ExpoSpeechRecognitionModule.getSupportedLocales({});
+          const hasOfflineId = supported.installedLocales?.some((loc) =>
+            loc.toLowerCase().startsWith('id'),
+          );
+          if (supported.installedLocales?.length > 0 && !hasOfflineId) {
+            await ExpoSpeechRecognitionModule.androidTriggerOfflineModelDownload({
+              locale: SPEECH_LANG,
+            });
+          }
+        } catch {
+          // Tetap lanjutkan start() pada perangkat Android versi < 13
+        }
+      }
+
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setTranscript(null);
+      setResponse(null);
+      speechCoordinator.setMicListening(true);
+
+      ExpoSpeechRecognitionModule.start({
+        lang: SPEECH_LANG,
+        interimResults: false,
+        maxAlternatives: 1,
+        continuous: false,
+        requiresOnDeviceRecognition: Platform.OS !== 'web',
+        contextualStrings: CONTEXTUAL_HINTS,
+        ...(Platform.OS === 'android'
+          ? { androidIntentOptions: { EXTRA_PREFER_OFFLINE: true } }
+          : {}),
+      });
+    } catch {
+      speechCoordinator.setMicListening(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      const msg = 'Izin mikrofon ditolak. Tidak dapat menggunakan asisten suara.';
+      const msg = 'Gagal mengaktifkan mikrofon pengenalan suara.';
       setResponse(msg);
       speakResponse(msg);
-      return;
     }
-
-    // Pastikan model offline Android tersedia bila didukung (Android 13+)
-    if (Platform.OS === 'android') {
-      try {
-        const supported = await ExpoSpeechRecognitionModule.getSupportedLocales({});
-        const hasOfflineId = supported.installedLocales?.some((loc) =>
-          loc.toLowerCase().startsWith('id'),
-        );
-        if (supported.installedLocales?.length > 0 && !hasOfflineId) {
-          await ExpoSpeechRecognitionModule.androidTriggerOfflineModelDownload({
-            locale: SPEECH_LANG,
-          });
-        }
-      } catch {
-        // Tetap lanjutkan start() pada perangkat Android versi < 13
-      }
-    }
-
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setTranscript(null);
-    setResponse(null);
-
-    ExpoSpeechRecognitionModule.start({
-      lang: SPEECH_LANG,
-      interimResults: false,
-      maxAlternatives: 1,
-      continuous: false,
-      requiresOnDeviceRecognition: true,
-      contextualStrings: CONTEXTUAL_HINTS,
-      ...(Platform.OS === 'android'
-        ? { androidIntentOptions: { EXTRA_PREFER_OFFLINE: true } }
-        : {}),
-    });
   }, [speakResponse]);
 
   /**
@@ -193,7 +229,9 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
    */
   const processTextInput = useCallback(
     (text: string) => {
-      Speech.stop();
+      if (speechCoordinator.getCurrentPriority() !== 'DANGER') {
+        speechCoordinator.stop();
+      }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       executeQuery(text);
     },
@@ -204,12 +242,13 @@ export function useVoiceAssistant(activeBeaconId: string | null) {
    * Menghentikan perekaman STT maupun pembacaan TTS yang sedang berlangsung.
    */
   const stopAssistant = useCallback(() => {
+    speechCoordinator.setMicListening(false);
     try {
       ExpoSpeechRecognitionModule.abort();
     } catch {
       // Abaikan jika tidak sedang merekam
     }
-    Speech.stop();
+    speechCoordinator.stop();
     setStatus('idle');
   }, []);
 
