@@ -15,7 +15,7 @@ Direktori ini berisi kode sumber dan konfigurasi aplikasi mobile berbasis **Reac
 - **Offline Voice Assistant:** `expo-speech-recognition` (STT `id-ID` on-device) + [VoiceIntentParser.ts](src/services/VoiceIntentParser.ts) + [VoiceQueryService.ts](src/services/VoiceQueryService.ts) + [SpatialCalculator.ts](src/services/SpatialCalculator.ts) (jarak Euclidean & arah 8-mata angin), dilengkapi *Quick Simulation Chips* untuk pengujian tanpa mikrofon.
 - **Sensory Output & Audio Coordination:** [SpeechCoordinator.ts](src/services/SpeechCoordinator.ts) (arbitrase audio preemptif di atas `expo-speech`) dan `expo-haptics` untuk peringatan getar.
 - **Data Kontekstual:** Disimpan secara *offline-first* di dalam [landmarks.json](src/data/landmarks.json).
-- **Aksesibilitas Tinggi:** Antarmuka kontras tinggi tema **Hijau–Putih–Merah Bahaya** (WCAG AA) dengan target sentuh besar dan atribut `accessibilityRole` / `accessibilityLabel` / `accessibilityLiveRegion` untuk *Google TalkBack* & *Apple VoiceOver*.
+- **Aksesibilitas Tinggi:** Antarmuka *Tactile High-Contrast Assistive Utility* (WCAG AAA/AA) dengan struktur 3-zona (*Header*, *Main Telemetry Stage*, dan *Fixed Bottom Action Dock* ≥ 68 px), ikon vektor `@expo/vector-icons` tanpa emoji, angka jarak `tabular-nums`, dan kompatibilitas penuh dengan *Google TalkBack* / *Apple VoiceOver*.
 
 ## Prasyarat & Instalasi
 
@@ -47,7 +47,7 @@ Karena aplikasi ini bergantung pada modul *native* `react-native-ble-plx` dan `e
    ```
 
 4. **Cara Kerja Sistem Navigasi:**
-   Tekan **"MULAI NAVIGASI KAMPUS"** di layar utama dan pastikan Bluetooth serta Layanan Lokasi (GPS) aktif. Saat mendeteksi paket pancaran AltBeacon ber-UUID SIGAP-NETRA melampaui ambang batas zona dekat (`nearEnterThreshold: -72 dBm`, keluar zona di `< -78 dBm`), perangkat bergetar dan membacakan deskripsi kontekstual dengan *cooldown* 20 detik per suar.
+   Tekan **"MULAI NAVIGASI"** pada tombol kiri bawah layar utama dan pastikan Bluetooth serta Layanan Lokasi (GPS) aktif. Saat mendeteksi paket pancaran AltBeacon ber-UUID SIGAP-NETRA melampaui ambang batas zona dekat (`nearEnterThreshold: -72 dBm`, keluar zona di `< -78 dBm`), perangkat bergetar dan membacakan deskripsi kontekstual dengan *cooldown* 20 detik per suar.
 
 ## Menambah Data Area Baru
 

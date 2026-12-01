@@ -1,175 +1,194 @@
-import React from 'react';
-import { StyleSheet, Text, View, StatusBar, ScrollView } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useMemo } from 'react';
+import { Platform, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useProximityEngine } from '../hooks/useProximityEngine';
-import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
-import { Colors, Typography } from '../theme';
 import { Header } from '../components/Header';
-import { DistanceCard } from '../components/DistanceCard';
-import { LandmarkInfo } from '../components/LandmarkInfo';
-import { DangerAlert } from '../components/DangerAlert';
-import { NavigationButton } from '../components/NavigationButton';
-import { VoiceAssistantPanel, VoiceMicFab } from '../components/VoiceAssistantPanel';
+import { LandmarkTelemetry } from '../components/LandmarkTelemetry';
+import { BottomActionDock } from '../components/NavigationButton';
+import { ScanningStage } from '../components/ScanningStage';
+import { VoiceQuickPrompts, VoiceTranscriptCard } from '../components/VoiceAssistantPanel';
+import landmarksData from '../data/landmarks.json';
+import { useProximityEngine } from '../hooks/useProximityEngine';
+import { useVoiceAssistant, VoiceAssistantStatus } from '../hooks/useVoiceAssistant';
+import { Colors, Typography } from '../theme';
+import type { MotionIntent } from '../utils/TrajectoryEstimator';
+
+const LANDMARK_COUNT = Object.keys(landmarksData).length;
+
+type WebPreviewMode = 'scanning' | 'navigation' | 'danger' | null;
+
+function getWebPreviewMode(): WebPreviewMode {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return null;
+  }
+  const param = new URLSearchParams(window.location.search).get('preview');
+  if (param === 'scanning' || param === 'navigation' || param === 'danger') {
+    return param;
+  }
+  return null;
+}
 
 export default function App() {
-  const {
-    isScanning,
-    statusText,
-    activeBeaconId,
-    activeLandmark,
-    activeDistance,
-    activeDistanceNumeric,
-    isDanger,
-    motionIntent,
-    startNavigation,
-    stopNavigation,
-  } = useProximityEngine();
+  const engine = useProximityEngine();
+  const previewMode = useMemo(() => getWebPreviewMode(), []);
 
-  const voiceAssistant = useVoiceAssistant(activeBeaconId);
+  const effectiveActiveBeaconId =
+    previewMode === 'navigation'
+      ? '1_101'
+      : previewMode === 'danger'
+        ? '1_102'
+        : engine.activeBeaconId;
+
+  const voiceAssistant = useVoiceAssistant(effectiveActiveBeaconId);
+
+  // Override visual state hanya bila parameter ?preview= aktif di Web
+  const isScanning = previewMode ? true : engine.isScanning;
+  const isDanger = previewMode ? previewMode === 'danger' : engine.isDanger;
+  const activeLandmark =
+    previewMode === 'scanning'
+      ? null
+      : previewMode === 'navigation'
+        ? 'Pintu Masuk Lobi Utama'
+        : previewMode === 'danger'
+          ? 'Tangga Turun Gedung A'
+          : engine.activeLandmark;
+  const activeDistance =
+    previewMode === 'navigation'
+      ? 'sekitar 1 meter'
+      : previewMode === 'danger'
+        ? 'sekitar 1 meter'
+        : engine.activeDistance;
+  const activeDistanceNumeric =
+    previewMode === 'navigation'
+      ? 1.4
+      : previewMode === 'danger'
+        ? 1.1
+        : engine.activeDistanceNumeric;
+  const motionIntent: MotionIntent =
+    previewMode === 'navigation' || previewMode === 'danger'
+      ? 'APPROACHING'
+      : engine.motionIntent;
+  const statusText = previewMode ? 'Memindai Lingkungan...' : engine.statusText;
+
+  const voiceStatus: VoiceAssistantStatus = voiceAssistant.status;
+  const voiceTranscript =
+    previewMode === 'navigation' && !voiceAssistant.transcript
+      ? 'Di mana toilet?'
+      : voiceAssistant.transcript;
+  const voiceResponse =
+    previewMode === 'navigation' && !voiceAssistant.response
+      ? 'Toilet berjarak 13 meter ke arah Barat Laut dari posisi Anda di Pintu Masuk Lobi Utama.'
+      : voiceAssistant.response;
+
+  const dangerActive = isScanning && isDanger && !!activeLandmark;
 
   return (
     <SafeAreaView
-      style={[
-        styles.safeArea,
-        isDanger && !!activeLandmark && styles.safeAreaDanger,
-      ]}
+      style={[styles.safeArea, dangerActive && styles.safeAreaDanger]}
     >
       <StatusBar
         barStyle="light-content"
-        backgroundColor={isDanger && activeLandmark ? Colors.danger : Colors.primary}
+        backgroundColor={dangerActive ? Colors.danger : Colors.primary}
       />
 
-      {/* Header */}
+      {/* Zona 1: Header Status Tetap */}
       <Header
         isScanning={isScanning}
         statusText={statusText}
-        isDanger={isDanger && !!activeLandmark}
+        isDanger={dangerActive}
       />
 
-      <View style={styles.bodyWrapper}>
+      {/* Zona 2: Main Telemetry Stage (Scrollable bila konten panjang) */}
+      <View style={styles.stageWrapper}>
         <ScrollView
           style={styles.scrollView}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={styles.stageContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* === STATE 1: Idle — Belum Navigasi === */}
+          {/* STATE 1: Idle — Belum Navigasi */}
           {!isScanning && (
             <View style={styles.idleContainer}>
-              <View style={styles.welcomeCard}>
-                <Text style={styles.welcomeIcon}>🧭</Text>
-                <Text style={styles.welcomeTitle}>Navigasi Kampus</Text>
-                <Text style={styles.welcomeSubtitle}>
-                  Lebih aman, mandiri, dan aksesibel.
-                </Text>
-              </View>
-
-              <View style={styles.guideCard}>
-                <Text style={styles.guideTitle}>📋 Panduan Singkat:</Text>
-                <Text style={styles.guideText}>
-                  Sistem akan memandu arah lorong & bersuara otomatis melalui suara dan getaran.
-                </Text>
-                <View style={styles.guideSteps}>
-                  <GuideStep number="1" text="Tekan tombol Mulai Navigasi" />
-                  <GuideStep number="2" text="Berjalan mendekati titik landmark" />
-                  <GuideStep number="3" text="Dengarkan panduan suara otomatis" />
+              <View style={styles.readinessBar}>
+                <View style={styles.readinessLeft}>
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={16}
+                    color={Colors.primaryAccent}
+                    accessible={false}
+                    importantForAccessibility="no"
+                  />
+                  <Text style={styles.readinessText}>Offline-First Siap</Text>
                 </View>
+                <Text style={styles.readinessCount}>{LANDMARK_COUNT} Titik Lokal</Text>
               </View>
 
-              <NavigationButton
-                isNavigating={false}
-                onPress={startNavigation}
-                style={styles.mainButton}
-              />
-            </View>
-          )}
-
-          {/* === STATE 2: Scanning — Memindai, Belum Ada Beacon === */}
-          {isScanning && !activeLandmark && (
-            <View style={styles.scanningContainer}>
-              <View style={styles.scanningCard}>
-                <Text style={styles.scanningIcon}>📡</Text>
-                <Text style={styles.scanningTitle}>Memindai Lingkungan...</Text>
-                <Text style={styles.scanningSubtitle}>
-                  Berjalan mendekati titik-titik landmark untuk mendapatkan informasi lokasi.
+              <View style={styles.heroHeader}>
+                <Text style={styles.heroOverline}>PANDUAN LINGKUNGAN KAMPUS</Text>
+                <Text style={styles.heroTitle}>Orientasi Ruang Mandiri Berbasis Suara</Text>
+                <Text style={styles.heroSubtitle}>
+                  Deteksi lokasi dan peringatan tangga secara otomatis melalui suar Bluetooth Low Energy tanpa koneksi internet.
                 </Text>
               </View>
 
-              <NavigationButton
-                isNavigating={true}
-                onPress={stopNavigation}
-                style={styles.mainButton}
-              />
-            </View>
-          )}
-
-          {/* === STATE 3: Danger — Landmark Bahaya Terdeteksi === */}
-          {isScanning && activeLandmark && isDanger && (
-            <View style={styles.dangerContainer}>
-              <DangerAlert landmarkName={activeLandmark} />
-
-              <DistanceCard
-                distanceText={activeDistance}
-                distanceNumeric={activeDistanceNumeric}
-                isDanger={true}
-              />
-
-              <LandmarkInfo
-                name={activeLandmark}
-                intent={motionIntent}
-                isDanger={true}
-              />
-
-              <NavigationButton
-                isNavigating={true}
-                onPress={stopNavigation}
-                style={styles.mainButton}
-              />
-            </View>
-          )}
-
-          {/* === STATE 4: Navigation — Landmark Normal Terdeteksi === */}
-          {isScanning && activeLandmark && !isDanger && (
-            <View style={styles.navigationContainer}>
-              <View style={styles.detectedBadge}>
-                <Text style={styles.detectedIcon}>✅</Text>
-                <Text style={styles.detectedText}>Tujuan Terdeteksi</Text>
+              <View style={styles.stepsCard}>
+                <GuideStep
+                  number="01"
+                  title="Mulai Pemindaian"
+                  description="Ketuk tombol Mulai Navigasi di kiri bawah layar."
+                />
+                <View style={styles.stepDivider} />
+                <GuideStep
+                  number="02"
+                  title="Berjalan di Koridor"
+                  description="Aplikasi memantau jarak sinyal BLE di sekitar Anda."
+                />
+                <View style={styles.stepDivider} />
+                <GuideStep
+                  number="03"
+                  title="Terima Panduan & Tanya Suara"
+                  description="Dengarkan info otomatis atau gunakan Tanya Suara di kanan bawah."
+                />
               </View>
+            </View>
+          )}
 
-              <LandmarkInfo
+          {/* STATE 2: Scanning — Memindai, Belum Ada Suar */}
+          {isScanning && !activeLandmark && (
+            <View style={styles.centeredStage}>
+              <ScanningStage landmarkCount={LANDMARK_COUNT} />
+            </View>
+          )}
+
+          {/* STATE 3 & 4: Navigation Normal & Hazard Alert (Unified Telemetry) */}
+          {isScanning && activeLandmark && (
+            <View style={styles.centeredStage}>
+              <LandmarkTelemetry
                 name={activeLandmark}
-                intent={motionIntent}
-                isDanger={false}
-              />
-
-              <DistanceCard
                 distanceText={activeDistance}
                 distanceNumeric={activeDistanceNumeric}
-                isDanger={false}
-              />
-
-              <NavigationButton
-                isNavigating={true}
-                onPress={stopNavigation}
-                style={styles.mainButton}
+                intent={motionIntent}
+                isDanger={isDanger}
               />
             </View>
           )}
 
-          {/* Panel Asisten Suara Interaktif (Tersedia di semua state) */}
-          <VoiceAssistantPanel
-            status={voiceAssistant.status}
-            transcript={voiceAssistant.transcript}
-            response={voiceAssistant.response}
-            onChipPress={voiceAssistant.processTextInput}
+          {/* Kartu Transkrip & Jawaban Suara (hanya tampil saat aktif/ada jawaban) */}
+          <VoiceTranscriptCard
+            status={voiceStatus}
+            transcript={voiceTranscript}
+            response={voiceResponse}
             onStop={voiceAssistant.stopAssistant}
           />
         </ScrollView>
 
-        {/* FAB Mikrofon Konsisten di Pojok Kanan Bawah */}
-        <VoiceMicFab
-          status={voiceAssistant.status}
-          onStartListening={voiceAssistant.startListening}
-          onStop={voiceAssistant.stopAssistant}
+        {/* Zona 3: Strip Pertanyaan Cepat + Fixed Bottom Action Dock */}
+        <VoiceQuickPrompts onPromptPress={voiceAssistant.processTextInput} />
+        <BottomActionDock
+          isNavigating={isScanning}
+          onToggleNavigation={isScanning ? engine.stopNavigation : engine.startNavigation}
+          voiceStatus={voiceStatus}
+          onStartVoice={voiceAssistant.startListening}
+          onStopVoice={voiceAssistant.stopAssistant}
         />
       </View>
     </SafeAreaView>
@@ -178,41 +197,52 @@ export default function App() {
 
 /* --- Sub-Komponen Inline --- */
 
-function GuideStep({ number, text }: { number: string; text: string }) {
+function GuideStep({
+  number,
+  title,
+  description,
+}: {
+  number: string;
+  title: string;
+  description: string;
+}) {
   return (
-    <View style={guideStepStyles.row}>
-      <View style={guideStepStyles.numberCircle}>
-        <Text style={guideStepStyles.numberText}>{number}</Text>
+    <View style={guideStyles.row} accessible={true}>
+      <Text style={guideStyles.stepNumber}>{number}</Text>
+      <View style={guideStyles.textCol}>
+        <Text style={guideStyles.title}>{title}</Text>
+        <Text style={guideStyles.desc}>{description}</Text>
       </View>
-      <Text style={guideStepStyles.text}>{text}</Text>
     </View>
   );
 }
 
-const guideStepStyles = StyleSheet.create({
+const guideStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 10,
+    alignItems: 'flex-start',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 14,
   },
-  numberCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
+  stepNumber: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.primary,
+    fontVariant: ['tabular-nums'],
+    paddingTop: 2,
   },
-  numberText: {
-    ...Typography.caption,
-    color: Colors.textOnPrimary,
-    fontWeight: '700',
-  },
-  text: {
-    ...Typography.body,
-    color: Colors.textPrimary,
+  textCol: {
     flex: 1,
+  },
+  title: {
+    ...Typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  desc: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
 });
 
@@ -222,132 +252,84 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     width: '100%',
-    backgroundColor: Colors.primary, // Agar area di belakang status bar tetap hijau
+    backgroundColor: Colors.primary,
   },
   safeAreaDanger: {
     backgroundColor: Colors.danger,
   },
-  bodyWrapper: {
+  stageWrapper: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   scrollView: {
     flex: 1,
-    backgroundColor: Colors.background,
   },
-  content: {
-    padding: 20,
-    paddingBottom: 112, // Ruang agar konten paling bawah tidak tertutup FAB mikrofon
+  stageContent: {
+    paddingHorizontal: 16,
+    paddingVertical: 18,
     flexGrow: 1,
+    justifyContent: 'center',
+  },
+  centeredStage: {
+    justifyContent: 'center',
   },
 
   /* Idle State */
   idleContainer: {
-    flex: 1,
-    justifyContent: 'center',
+    gap: 16,
   },
-  welcomeCard: {
+  readinessBar: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 24,
+    justifyContent: 'space-between',
+    backgroundColor: Colors.primarySurface,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+    borderRadius: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
   },
-  welcomeIcon: {
-    fontSize: 48,
-    marginBottom: 12,
+  readinessLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
-  welcomeTitle: {
-    ...Typography.h2,
+  readinessText: {
+    fontSize: 13,
+    fontWeight: '700',
     color: Colors.primaryDark,
-    textAlign: 'center',
   },
-  welcomeSubtitle: {
+  readinessCount: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Colors.primary,
+  },
+  heroHeader: {
+    paddingHorizontal: 2,
+  },
+  heroOverline: {
+    ...Typography.overline,
+    color: Colors.primary,
+    marginBottom: 6,
+  },
+  heroTitle: {
+    ...Typography.h1,
+    color: Colors.textPrimary,
+  },
+  heroSubtitle: {
     ...Typography.body,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 6,
+    marginTop: 8,
   },
-  guideCard: {
+  stepsCard: {
     backgroundColor: Colors.surface,
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 32,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  guideTitle: {
-    ...Typography.h3,
-    color: Colors.textPrimary,
-    marginBottom: 8,
-  },
-  guideText: {
-    ...Typography.body,
-    color: Colors.textSecondary,
-  },
-  guideSteps: {
-    marginTop: 8,
-  },
-
-  /* Scanning State */
-  scanningContainer: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  scanningCard: {
-    alignItems: 'center',
-    backgroundColor: Colors.primarySurface,
-    borderRadius: 20,
-    padding: 40,
-    marginBottom: 32,
-    borderWidth: 1,
-    borderColor: Colors.primaryLight,
-  },
-  scanningIcon: {
-    fontSize: 56,
-    marginBottom: 16,
-  },
-  scanningTitle: {
-    ...Typography.h2,
-    color: Colors.primaryDark,
-    textAlign: 'center',
-  },
-  scanningSubtitle: {
-    ...Typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 10,
-  },
-
-  /* Danger State */
-  dangerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-
-  /* Navigation State */
-  navigationContainer: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  detectedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.primarySurface,
-    alignSelf: 'flex-start',
-    borderRadius: 20,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    marginBottom: 16,
-  },
-  detectedIcon: {
-    fontSize: 16,
-    marginRight: 8,
-  },
-  detectedText: {
-    ...Typography.bodyBold,
-    color: Colors.primaryDark,
-  },
-
-  /* Shared */
-  mainButton: {
-    marginTop: 16,
+  stepDivider: {
+    height: 1,
+    backgroundColor: Colors.divider,
+    marginHorizontal: 16,
   },
 });

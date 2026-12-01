@@ -1,325 +1,235 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { VoiceAssistantStatus } from '../hooks/useVoiceAssistant';
 import { Colors, Typography } from '../theme';
 
-interface VoiceAssistantPanelProps {
-  status: VoiceAssistantStatus;
-  transcript: string | null;
-  response: string | null;
-  onChipPress: (query: string) => void;
-  onStop: () => void;
-}
-
-interface SimulationChip {
-  icon: string;
+interface QuickPrompt {
   label: string;
   query: string;
 }
 
-const SIMULATION_CHIPS: readonly SimulationChip[] = [
-  { icon: '📍', label: 'Landmark Terdekat', query: 'Mana landmark terdekat?' },
-  { icon: '📋', label: 'Semua Landmark', query: 'Apa saja landmark yang ada?' },
-  { icon: '🚽', label: 'Di mana Toilet', query: 'Di mana toilet?' },
-  { icon: '🪜', label: 'Di mana Tangga', query: 'Di mana tangga turun?' },
+const QUICK_PROMPTS: readonly QuickPrompt[] = [
+  { label: 'Landmark terdekat', query: 'Mana landmark terdekat?' },
+  { label: 'Semua titik', query: 'Apa saja landmark yang ada?' },
+  { label: 'Arah toilet', query: 'Di mana toilet?' },
+  { label: 'Arah tangga', query: 'Di mana tangga turun?' },
 ];
 
 const STATUS_LABELS: Record<VoiceAssistantStatus, string> = {
-  idle: 'Siap Tanya Suara',
-  listening: 'Mendengarkan suara...',
+  idle: 'Siap',
+  listening: 'Mendengarkan suara Anda...',
   processing: 'Memproses pertanyaan...',
   speaking: 'Membacakan jawaban...',
 };
 
+interface VoiceTranscriptCardProps {
+  status: VoiceAssistantStatus;
+  transcript: string | null;
+  response: string | null;
+  onStop: () => void;
+}
+
 /**
- * Panel Asisten Suara Offline:
- * - Menampilkan status, transkrip pertanyaan, dan jawaban asisten
- * - Menyediakan 4 Quick Simulation Chips untuk uji cepat tanpa mikrofon
+ * Kartu transkrip & jawaban Asisten Suara Offline.
+ * Hanya muncul di area konten utama saat ada interaksi aktif atau hasil jawaban.
  */
-export function VoiceAssistantPanel({
+export function VoiceTranscriptCard({
   status,
   transcript,
   response,
-  onChipPress,
   onStop,
-}: VoiceAssistantPanelProps) {
+}: VoiceTranscriptCardProps) {
   const isBusy = status !== 'idle';
+  if (!isBusy && !transcript && !response) {
+    return null;
+  }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>💬 Asisten Suara Offline</Text>
-        <View style={styles.headerRight}>
-          <Text style={[styles.statusBadge, isBusy && styles.statusBadgeActive]}>
-            {STATUS_LABELS[status]}
-          </Text>
-          {isBusy && (
-            <TouchableOpacity
-              style={styles.stopChip}
-              onPress={onStop}
-              accessibilityRole="button"
-              accessibilityLabel="Hentikan asisten suara"
-            >
-              <Text style={styles.stopChipText}>Stop</Text>
-            </TouchableOpacity>
-          )}
+    <View
+      style={styles.card}
+      accessibilityLiveRegion="assertive"
+      accessibilityRole="text"
+      accessibilityLabel={
+        transcript && response
+          ? `Pertanyaan Anda: ${transcript}. Jawaban asisten: ${response}`
+          : response ?? STATUS_LABELS[status]
+      }
+    >
+      <View style={styles.cardHeader}>
+        <View style={styles.headerLeft}>
+          <Ionicons
+            name={status === 'listening' ? 'mic' : 'chatbubble-ellipses-outline'}
+            size={15}
+            color={status === 'listening' ? Colors.danger : Colors.primary}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <Text style={styles.headerTitle}>ASISTEN SUARA OFFLINE</Text>
         </View>
+
+        {isBusy && (
+          <TouchableOpacity
+            style={styles.stopButton}
+            onPress={onStop}
+            accessibilityRole="button"
+            accessibilityLabel="Hentikan asisten suara"
+          >
+            <Text style={styles.stopButtonText}>Hentikan</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      {/* Area Transkrip & Jawaban */}
-      {(transcript || response) && (
-        <View
-          style={styles.responseBox}
-          accessibilityLiveRegion="assertive"
-          accessibilityRole="text"
-          accessibilityLabel={
-            transcript && response
-              ? `Pertanyaan Anda: ${transcript}. Jawaban: ${response}`
-              : response ?? transcript ?? ''
-          }
-        >
-          {transcript && (
-            <View style={styles.transcriptBlock}>
-              <Text style={styles.sectionLabel}>Anda bertanya:</Text>
-              <Text style={styles.transcriptText}>{`"${transcript}"`}</Text>
-            </View>
-          )}
-          {response && (
-            <View style={styles.answerBlock}>
-              <Text style={styles.sectionLabel}>Jawaban Asisten:</Text>
-              <Text style={styles.responseText}>{response}</Text>
-            </View>
-          )}
+      {isBusy && !response && (
+        <Text style={[styles.liveStatus, status === 'listening' && styles.liveStatusListening]}>
+          {STATUS_LABELS[status]}
+        </Text>
+      )}
+
+      {transcript && (
+        <View style={styles.queryBlock}>
+          <Text style={styles.fieldLabel}>Pertanyaan:</Text>
+          <Text style={styles.transcriptText}>{`"${transcript}"`}</Text>
         </View>
       )}
 
-      {/* Quick Simulation Chips */}
-      <Text style={styles.chipsHeading}>Pertanyaan Cepat:</Text>
-      <View style={styles.chipsGrid}>
-        {SIMULATION_CHIPS.map((chip) => (
-          <TouchableOpacity
-            key={chip.label}
-            style={styles.chip}
-            onPress={() => onChipPress(chip.query)}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel={`Tanyakan: ${chip.query}`}
-          >
-            <Text style={styles.chipIcon}>{chip.icon}</Text>
-            <Text style={styles.chipText}>{chip.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      {response && (
+        <View style={styles.answerBlock}>
+          <Text style={styles.fieldLabel}>Jawaban:</Text>
+          <Text style={styles.responseText}>{response}</Text>
+        </View>
+      )}
     </View>
   );
 }
 
-interface VoiceMicFabProps {
-  status: VoiceAssistantStatus;
-  onStartListening: () => void;
-  onStop: () => void;
+interface VoiceQuickPromptsProps {
+  onPromptPress: (query: string) => void;
 }
 
-const FAB_META: Record<
-  VoiceAssistantStatus,
-  { icon: string; bg: string; label: string; hint: string }
-> = {
-  idle: {
-    icon: '🎤',
-    bg: Colors.primary,
-    label: 'Tekan untuk bertanya dengan suara',
-    hint: 'Mengaktifkan mikrofon untuk menanyakan lokasi landmark secara offline.',
-  },
-  listening: {
-    icon: '⏹️',
-    bg: Colors.danger,
-    label: 'Sedang mendengarkan. Tekan untuk membatalkan',
-    hint: 'Mikrofon sedang aktif merekam pertanyaan Anda.',
-  },
-  processing: {
-    icon: '⏳',
-    bg: Colors.warning,
-    label: 'Sedang memproses pertanyaan',
-    hint: 'Mohon tunggu sebentar.',
-  },
-  speaking: {
-    icon: '🔊',
-    bg: Colors.primaryLight,
-    label: 'Sedang membacakan jawaban. Tekan untuk menghentikan',
-    hint: 'Menghentikan suara jawaban asisten.',
-  },
-};
-
 /**
- * Floating Action Button (FAB) Mikrofon di pojok kanan bawah.
- * Posisi konsisten di seluruh state untuk memudahkan akses pengguna tunanetra.
+ * Strip horizontal ringkas bebas emoji di atas dock aksi.
+ * Memudahkan pengujian cepat atau interaksi satu sentuhan tanpa mikrofon.
  */
-export function VoiceMicFab({ status, onStartListening, onStop }: VoiceMicFabProps) {
-  const meta = FAB_META[status];
-  const isIdle = status === 'idle';
-
-  const handlePress = () => {
-    if (isIdle) {
-      onStartListening();
-    } else {
-      onStop();
-    }
-  };
-
+export function VoiceQuickPrompts({ onPromptPress }: VoiceQuickPromptsProps) {
   return (
-    <TouchableOpacity
-      style={[
-        styles.fab,
-        { backgroundColor: meta.bg },
-        status === 'listening' && styles.fabListeningRing,
-      ]}
-      onPress={handlePress}
-      activeOpacity={0.8}
-      accessibilityRole="button"
-      accessibilityLabel={meta.label}
-      accessibilityHint={meta.hint}
-      accessibilityState={{ busy: status === 'processing' }}
-    >
-      <Text style={styles.fabIcon}>{meta.icon}</Text>
-    </TouchableOpacity>
+    <View style={styles.promptStripWrapper}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.promptStripContent}
+      >
+        {QUICK_PROMPTS.map((item) => (
+          <TouchableOpacity
+            key={item.label}
+            style={styles.promptPill}
+            onPress={() => onPromptPress(item.query)}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`Tanyakan: ${item.query}`}
+          >
+            <Text style={styles.promptPillText}>{item.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  card: {
     backgroundColor: Colors.surface,
-    borderRadius: 16,
+    borderRadius: 12,
     padding: 16,
-    marginTop: 20,
+    marginTop: 14,
     borderWidth: 1,
     borderColor: Colors.border,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
-  },
-  title: {
-    ...Typography.h3,
-    color: Colors.primaryDark,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  statusBadge: {
-    ...Typography.caption,
-    color: Colors.textSecondary,
-    backgroundColor: Colors.background,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    overflow: 'hidden',
-  },
-  statusBadgeActive: {
-    color: Colors.primaryDark,
-    backgroundColor: Colors.primarySurface,
-    borderColor: Colors.primaryLight,
-    fontWeight: '600',
-  },
-  stopChip: {
-    backgroundColor: Colors.danger,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  stopChipText: {
-    ...Typography.caption,
-    color: Colors.textOnDanger,
-    fontWeight: '700',
-  },
-  responseBox: {
-    backgroundColor: Colors.background,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 14,
     borderLeftWidth: 4,
     borderLeftColor: Colors.primary,
   },
-  transcriptBlock: {
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerTitle: {
+    ...Typography.overline,
+    color: Colors.primaryDark,
+  },
+  stopButton: {
+    backgroundColor: Colors.dangerSurface,
+    borderWidth: 1,
+    borderColor: Colors.dangerBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  stopButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.danger,
+  },
+  liveStatus: {
+    ...Typography.bodyBold,
+    color: Colors.primary,
+    marginVertical: 4,
+  },
+  liveStatusListening: {
+    color: Colors.danger,
+  },
+  queryBlock: {
     marginBottom: 8,
   },
   answerBlock: {
     marginTop: 2,
   },
-  sectionLabel: {
+  fieldLabel: {
     ...Typography.caption,
     color: Colors.textSecondary,
     fontWeight: '600',
-    marginBottom: 2,
   },
   transcriptText: {
     ...Typography.body,
     color: Colors.textPrimary,
     fontStyle: 'italic',
+    marginTop: 2,
   },
   responseText: {
     ...Typography.bodyBold,
     color: Colors.primaryDark,
-    lineHeight: 23,
+    marginTop: 2,
   },
-  chipsHeading: {
-    ...Typography.caption,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-    marginBottom: 8,
+  promptStripWrapper: {
+    backgroundColor: Colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.divider,
+    paddingVertical: 9,
   },
-  chipsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  promptStripContent: {
+    paddingHorizontal: 16,
     gap: 8,
-  },
-  chip: {
-    flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.primarySurface,
+  },
+  promptPill: {
+    backgroundColor: Colors.background,
     borderWidth: 1,
-    borderColor: Colors.primaryLight,
-    borderRadius: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    minHeight: 44,
-  },
-  chipIcon: {
-    fontSize: 15,
-    marginRight: 6,
-  },
-  chipText: {
-    ...Typography.caption,
-    color: Colors.primaryDark,
-    fontWeight: '700',
-  },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 24,
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    alignItems: 'center',
+    borderColor: Colors.border,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minHeight: 38,
     justifyContent: 'center',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
   },
-  fabListeningRing: {
-    borderWidth: 4,
-    borderColor: Colors.dangerLight,
-  },
-  fabIcon: {
-    fontSize: 30,
+  promptPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textPrimary,
   },
 });

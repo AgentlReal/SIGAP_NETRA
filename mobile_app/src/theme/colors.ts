@@ -1,33 +1,39 @@
 /**
- * Palet Warna SIGAP-NETRA
- * Tema hijau-putih sesuai identitas visual poster kampus inklusif.
- * Semua kombinasi teks/latar belakang memenuhi rasio kontras WCAG AA (4.5:1).
+ * Palet Warna SIGAP-NETRA — Tactile High-Contrast Assistive Utility
+ *
+ * Dirancang untuk rasio kontras tinggi (WCAG AAA/AA) bagi pengguna
+ * disabilitas netra & low-vision tanpa warna pastel dekoratif berlebih.
  */
 export const Colors = {
-  // Primary Green Palette
-  primary: '#1B6B3A',        // Hijau tua utama (header, aksen utama)
-  primaryLight: '#4CAF50',   // Hijau terang (badge aktif, indikator sukses)
-  primaryDark: '#145A2E',    // Hijau sangat tua (teks penekanan)
-  primarySurface: '#E8F5E9', // Hijau sangat muda (background kartu navigasi)
+  // Primary Forest Slate
+  primary: '#0D4F34',
+  primaryDark: '#083623',
+  primaryAccent: '#15803D',
+  primarySurface: '#EEF5F0',
+  primaryBorder: '#B7D4C1',
 
-  // Danger / Warning
-  danger: '#D32F2F',         // Merah bahaya utama
-  dangerDark: '#B71C1C',     // Merah tua (teks bahaya)
-  dangerLight: '#FFEBEE',    // Merah muda (background alert bahaya)
-  dangerSurface: '#FFF3E0',  // Oranye muda (background peringatan)
-  warning: '#F57C00',        // Oranye peringatan
+  // Hazard / Danger (High-Visibility Crimson & Amber)
+  danger: '#B91C1C',
+  dangerDark: '#7F1D1D',
+  dangerSurface: '#FEF2F2',
+  dangerBorder: '#FCA5A5',
+  warning: '#B45309',
+  warningSurface: '#FFFBEB',
 
-  // Neutral
-  background: '#FFFFFF',     // Latar belakang utama
-  surface: '#F5F5F5',        // Latar belakang kartu/elemen sekunder
-  textPrimary: '#1A1A1A',   // Teks utama (hampir hitam)
-  textSecondary: '#666666',  // Teks sekunder / deskripsi
-  textOnPrimary: '#FFFFFF',  // Teks di atas warna primer hijau
-  textOnDanger: '#FFFFFF',   // Teks di atas warna bahaya merah
-  border: '#E0E0E0',         // Garis pembatas halus
-  divider: '#EEEEEE',        // Garis pemisah konten
+  // Neutral Architectural Surfaces
+  background: '#F7F8F7',
+  surface: '#FFFFFF',
+  surfaceMuted: '#EFEFEF',
+  textPrimary: '#0B120E',
+  textSecondary: '#4B5563',
+  textMuted: '#6B7280',
+  textOnPrimary: '#FFFFFF',
+  textOnDanger: '#FFFFFF',
+  border: '#D1D5DB',
+  borderStrong: '#9CA3AF',
+  divider: '#E5E7EB',
 
-  // Status
-  active: '#4CAF50',         // Indikator aktif (hijau)
-  inactive: '#9E9E9E',       // Indikator tidak aktif (abu-abu)
+  // Status Dots
+  active: '#22C55E',
+  inactive: '#9CA3AF',
 } as const;

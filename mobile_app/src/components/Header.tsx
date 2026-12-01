@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Colors, Typography } from '../theme';
@@ -9,16 +10,47 @@ interface HeaderProps {
 }
 
 /**
- * Header bar hijau tua dengan nama aplikasi dan badge status.
- * Berubah menjadi merah saat mode bahaya aktif.
+ * Header bar arsitektural ringkas dan kontras tinggi.
+ * Menampilkan identitas sistem dan badge status koneksi BLE.
  */
 export function Header({ isScanning, statusText, isDanger = false }: HeaderProps) {
+  const badgeLabel = isDanger ? 'BAHAYA' : isScanning ? 'MEMINDAI' : 'SIAP';
+  const badgeIcon: React.ComponentProps<typeof Ionicons>['name'] = isDanger
+    ? 'warning'
+    : isScanning
+      ? 'radio'
+      : 'bluetooth';
+
   return (
     <View
       style={[styles.container, isDanger && styles.containerDanger]}
       accessibilityRole="header"
     >
-      <Text style={styles.title}>SIGAP-NETRA</Text>
+      <View style={styles.topRow}>
+        <View style={styles.brandBlock}>
+          <Text style={styles.title}>SIGAP-NETRA</Text>
+          <Text style={styles.subtitle}>NAVIGASI BLE · OFFLINE</Text>
+        </View>
+
+        <View
+          style={[
+            styles.badge,
+            isScanning && !isDanger && styles.badgeActive,
+            isDanger && styles.badgeDanger,
+          ]}
+        >
+          <Ionicons
+            name={badgeIcon}
+            size={14}
+            color={Colors.textOnPrimary}
+            style={styles.badgeIcon}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <Text style={styles.badgeText}>{badgeLabel}</Text>
+        </View>
+      </View>
+
       <View style={styles.statusRow}>
         <View
           style={[
@@ -27,8 +59,12 @@ export function Header({ isScanning, statusText, isDanger = false }: HeaderProps
             isDanger && styles.dotDanger,
           ]}
         />
-        <Text style={styles.statusText} accessibilityLiveRegion="polite">
-          {isDanger ? 'Peringatan Aktif' : statusText}
+        <Text
+          style={styles.statusText}
+          numberOfLines={2}
+          accessibilityLiveRegion="polite"
+        >
+          {isDanger ? 'Peringatan bahaya aktif di sekitar Anda' : statusText}
         </Text>
       </View>
     </View>
@@ -38,47 +74,86 @@ export function Header({ isScanning, statusText, isDanger = false }: HeaderProps
 const styles = StyleSheet.create({
   container: {
     backgroundColor: Colors.primary,
-    paddingTop: 20,
-    paddingBottom: 20,
-    paddingHorizontal: 24,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
+    paddingTop: 14,
+    paddingBottom: 14,
+    paddingHorizontal: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.primaryDark,
   },
   containerDanger: {
     backgroundColor: Colors.danger,
+    borderBottomColor: Colors.dangerDark,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  brandBlock: {
+    flex: 1,
   },
   title: {
-    ...Typography.h1,
+    ...Typography.brand,
     color: Colors.textOnPrimary,
+  },
+  subtitle: {
+    ...Typography.overline,
+    color: 'rgba(255, 255, 255, 0.72)',
+    marginTop: 2,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  badgeActive: {
+    backgroundColor: 'rgba(34, 197, 94, 0.22)',
+    borderColor: 'rgba(134, 239, 172, 0.5)',
+  },
+  badgeDanger: {
+    backgroundColor: Colors.dangerDark,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+  },
+  badgeIcon: {
+    marginRight: 5,
+  },
+  badgeText: {
+    ...Typography.overline,
+    color: Colors.textOnPrimary,
+    fontSize: 10.5,
   },
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.14)',
   },
   statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     marginRight: 8,
   },
   dotActive: {
-    backgroundColor: '#A5D6A7', // Hijau muda terang di atas hijau tua
+    backgroundColor: '#86EFAC',
   },
   dotInactive: {
-    backgroundColor: '#FFFFFF80', // Putih semi-transparan
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   dotDanger: {
-    backgroundColor: '#FFCDD2', // Merah muda terang di atas merah tua
+    backgroundColor: '#FECACA',
   },
   statusText: {
     ...Typography.caption,
-    color: Colors.textOnPrimary,
-    opacity: 0.9,
+    color: 'rgba(255, 255, 255, 0.92)',
+    flex: 1,
   },
 });
